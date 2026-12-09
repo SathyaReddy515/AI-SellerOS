@@ -1,0 +1,7 @@
+graph TD
+    Client["React 18 Frontend UI"] --> Gateway["Spring Boot API Gateway"]
+    Gateway --> AIService["FastAPI AI Service"]
+    Gateway --> DB[("PostgreSQL + pgvector")]
+    Gateway --> Kafka["Kafka Event Bus"]
+    AIService --> VectorStore[("pgvector HNSW Vector Store")]
+    Gateway --> Redis["Redis Cache & State"]

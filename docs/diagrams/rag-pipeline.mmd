@@ -1,0 +1,19 @@
+sequenceDiagram
+    autonumber
+    actor User as Seller / Reviewer
+    participant FE as React Frontend
+    participant AI as FastAPI AI Service
+    participant PG as PostgreSQL pgvector
+    participant LLM as Grounded LLM
+
+    User->>FE: Ingest Supplier File (PDF/XLSX)
+    FE->>AI: Trigger Document AI Extraction
+    AI->>PG: Query Top-K Vector Chunks (pgvector)
+    PG-->>AI: Return Grounded Document Passages
+    AI->>LLM: Synthesize Grounded Product Record
+    LLM-->>AI: Return Field + Confidence + Citations
+    alt Confidence >= 70%
+        AI-->>FE: Auto-Approve Grounded Field
+    else Confidence < 70%
+        AI-->>FE: Route to HITL Review Queue
+    end
