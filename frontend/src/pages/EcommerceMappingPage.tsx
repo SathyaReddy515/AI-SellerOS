@@ -326,8 +326,25 @@ export const EcommerceMappingPage: React.FC = () => {
     brand: 'NordicWear',
     category: 'Clothing & Apparel',
     price: 34.99,
+    currency: 'USD',
+    stock: 45,
+    description: '100% GOTS Certified Organic Cotton (185 GSM).',
+    bulletPoints: ['100% Organic Cotton certified by GOTS standard.'],
+    attributes: {},
+    variants: [],
     overallConfidence: 98.4,
     validationStatus: 'PASS',
+    marketplaceStatuses: {
+      Amazon: 'READY',
+      Shopify: 'READY',
+      Walmart: 'READY',
+      eBay: 'READY',
+    },
+    sources: [],
+    validationIssuesCount: 0,
+    updatedAt: 'Today',
+    catalogId: 'cat-demo-01',
+    catalogName: 'Default Catalog',
   };
 
   const syntheticPayload = useMemo(() => {

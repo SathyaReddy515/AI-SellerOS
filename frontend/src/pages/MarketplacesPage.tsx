@@ -229,20 +229,45 @@ export const MarketplacesPage: React.FC<MarketplacesPageProps> = ({ onNavigate }
   const [activeConnectionChannel, setActiveConnectionChannel] = useState<'Amazon' | 'Shopify' | 'Walmart' | 'eBay'>('Amazon');
 
   // Currently inspected product for storefront simulator and dynamic payload preview
-  const currentInspectProduct = products[0] || {
+  const currentInspectProduct: CanonicalProduct = products[0] || {
     id: 'prod-001',
     sku: 'NOR-2001-BLK-M',
     title: 'NordicWear Ultra-Comfort Organic Cotton Crewneck T-Shirt',
     brand: 'NordicWear',
     category: 'Clothing & Apparel',
     price: 34.99,
+    currency: 'USD',
+    stock: 45,
+    description: '100% GOTS Certified Organic Cotton (185 GSM).',
+    bulletPoints: ['100% Organic Cotton certified by GOTS standard.'],
     overallConfidence: 98.4,
     validationStatus: 'PASS',
+    marketplaceStatuses: {
+      Amazon: 'READY',
+      Shopify: 'READY',
+      Walmart: 'READY',
+      eBay: 'READY',
+    },
+    sources: [],
+    variants: [],
+    validationIssuesCount: 0,
+    updatedAt: 'Today',
+    catalogId: 'cat-demo-01',
+    catalogName: 'Default Catalog',
     attributes: {
       material: {
+        key: 'material',
+        label: 'Material',
         value: '100% GOTS Certified Organic Cotton (185 GSM)',
-        confidence: 0.98,
-        status: 'VERIFIED',
+        isMandatory: true,
+        aiMeta: {
+          fieldKey: 'material',
+          fieldName: 'Material',
+          aiValue: '100% GOTS Certified Organic Cotton (185 GSM)',
+          confidence: 98,
+          confidenceLevel: 'high',
+          status: 'VERIFIED',
+        },
       },
     },
   };
