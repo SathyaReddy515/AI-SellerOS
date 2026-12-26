@@ -15,7 +15,10 @@ public class AIServiceClient {
 
     public AIServiceClient(@Value("${AI_SERVICE_BASE_URL:http://localhost:8000/api/v1}") String aiServiceBaseUrl) {
         this.restTemplate = new RestTemplate();
-        String normalized = aiServiceBaseUrl.replaceAll("/+$", "");
+        String normalized = aiServiceBaseUrl.trim().replaceAll("/+$", "");
+        if (!normalized.startsWith("http://") && !normalized.startsWith("https://")) {
+            normalized = "http://" + normalized;
+        }
         if (!normalized.endsWith("/api/v1")) {
             normalized = normalized + "/api/v1";
         }
