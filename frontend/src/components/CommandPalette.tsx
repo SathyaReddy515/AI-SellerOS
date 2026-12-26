@@ -31,14 +31,19 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   if (!isOpen) return null;
 
   const commands = [
-    { id: 'dashboard', label: 'Go to Dashboard', icon: LayoutDashboard, category: 'Navigation' },
-    { id: 'catalogs', label: 'View Catalogs & Ingestion', icon: Package, category: 'Navigation' },
+    { id: 'projects', label: 'All Projects Dashboard', icon: LayoutDashboard, category: 'Workspace' },
+    { id: 'dashboard', label: 'Project Overview', icon: LayoutDashboard, category: 'Navigation' },
     { id: 'products', label: 'Browse Products Catalog', icon: Package, category: 'Navigation' },
+    { id: 'catalogs', label: 'View Catalogs & Ingestion', icon: Package, category: 'Navigation' },
     { id: 'review-queue', label: 'Open AI Review Queue', icon: AlertCircle, category: 'Action' },
-    { id: 'knowledge', label: 'Search Seller RAG Knowledge Base', icon: BookOpen, category: 'RAG' },
+    { id: 'accepted-products', label: 'View Accepted Products', icon: Package, category: 'Review' },
+    { id: 'rejected-products', label: 'View Rejected Products', icon: AlertCircle, category: 'Review' },
+    { id: 'ecommerce-mapping', label: 'Configure E-commerce Mapping', icon: Store, category: 'Mapping' },
+    { id: 'review-history', label: 'Inspect Review Audit History', icon: BookOpen, category: 'Audit' },
     { id: 'marketplaces', label: 'Manage Marketplace Connections', icon: Store, category: 'Navigation' },
+    { id: 'knowledge', label: 'Search Seller RAG Knowledge Base', icon: BookOpen, category: 'RAG' },
     { id: 'analytics', label: 'Catalog Health & Analytics', icon: BarChart3, category: 'Navigation' },
-    { id: 'settings', label: 'Platform & Organization Settings', icon: Settings, category: 'Settings' },
+    { id: 'settings', label: 'Project Settings & RBAC', icon: Settings, category: 'Settings' },
   ];
 
   const filteredCommands = commands.filter((cmd) =>

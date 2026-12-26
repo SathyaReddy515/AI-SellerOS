@@ -1,18 +1,58 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { mockKnowledgeDocs } from '../data/mockData';
-import { RAGQueryResult } from '../types';
+import { RAGQueryResult, KnowledgeDocument } from '../types';
+import { useProject } from '../context/ProjectContext';
+import { knowledgeService } from '../services/knowledgeService';
 import { BookOpen, Search, Sparkles, FileText, UploadCloud, ShieldCheck, ArrowRight, Trash2, CheckCircle2 } from 'lucide-react';
 
+const loadProjectKnowledge = (projectId: string | null): KnowledgeDocument[] => {
+  if (!projectId) return [];
+  const saved = localStorage.getItem(`ai_selleros_knowledge_${projectId}`);
+  if (saved) {
+    try {
+      return JSON.parse(saved);
+    } catch (e) {}
+  }
+  if (projectId === 'proj-nordic-01') {
+    localStorage.setItem(`ai_selleros_knowledge_${projectId}`, JSON.stringify(mockKnowledgeDocs));
+    return mockKnowledgeDocs;
+  }
+  return [];
+};
+
 export const KnowledgePage: React.FC = () => {
-  const [docs, setDocs] = useState(mockKnowledgeDocs);
+  const { activeProjectId, activeProject } = useProject();
+  const [docs, setDocs] = useState<KnowledgeDocument[]>(() => loadProjectKnowledge(activeProjectId));
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [ragResult, setRagResult] = useState<RAGQueryResult | null>(null);
   const [isSearching, setIsSearching] = useState(false);
 
+  const loadedProjectRef = useRef<string | null>(activeProjectId);
+
+  useEffect(() => {
+    if (!activeProjectId) {
+      loadedProjectRef.current = null;
+      setDocs([]);
+      return;
+    }
+    if (loadedProjectRef.current !== activeProjectId) {
+      loadedProjectRef.current = activeProjectId;
+      setDocs(loadProjectKnowledge(activeProjectId));
+      setRagResult(null);
+    }
+  }, [activeProjectId]);
+
+  useEffect(() => {
+    if (activeProjectId && loadedProjectRef.current === activeProjectId) {
+      localStorage.setItem(`ai_selleros_knowledge_${activeProjectId}`, JSON.stringify(docs));
+    }
+  }, [docs, activeProjectId]);
+
   const handleDeleteDoc = (docId: string, docTitle: string) => {
     if (window.confirm(`Are you sure you want to remove document "${docTitle}" from the pgvector store?`)) {
       setDocs((prev) => prev.filter((d) => d.id !== docId));
+      knowledgeService.deleteKnowledgeDocument(docId, activeProjectId).catch(() => {});
       setToastMessage(`✓ Deleted "${docTitle}" from knowledge vector store.`);
       setTimeout(() => setToastMessage(null), 3000);
     }

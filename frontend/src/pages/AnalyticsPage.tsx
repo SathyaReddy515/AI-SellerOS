@@ -1,5 +1,7 @@
 import React from 'react';
-import { mockMetrics } from '../data/mockData';
+import { useProject } from '../context/ProjectContext';
+import { useCatalogContext } from '../context/CatalogContext';
+import { useReview } from '../context/ReviewContext';
 import {
   ResponsiveContainer,
   BarChart,
@@ -14,10 +16,25 @@ import {
 import { BarChart3, Clock, Zap, ShieldCheck, Activity } from 'lucide-react';
 
 export const AnalyticsPage: React.FC = () => {
+  const { activeProject } = useProject();
+  const { products } = useCatalogContext();
+  const { pendingQueue, acceptedList, rejectedList } = useReview();
+
+  const total = products.length;
+  const highCount = products.filter((p) => p.overallConfidence >= 90).length;
+  const medCount = products.filter((p) => p.overallConfidence >= 70 && p.overallConfidence < 90).length;
+  const lowCount = products.filter((p) => p.overallConfidence < 70).length;
+
+  const pctNum = (n: number) => (total > 0 ? Math.round((n / total) * 100) : 0);
+  const highPct = total > 0 ? pctNum(highCount) : 100;
+  const medPct = pctNum(medCount);
+  const lowPct = pctNum(lowCount);
+  const automationRate = total > 0 ? (((total - pendingQueue.length) / total) * 100).toFixed(1) : '100.0';
+
   const confidenceData = [
-    { name: 'High Confidence (≥90%)', value: 78, color: '#10b981' },
-    { name: 'Needs Review (70-90%)', value: 16, color: '#f59e0b' },
-    { name: 'Low Confidence (<70%)', value: 6, color: '#ef4444' },
+    { name: 'High Confidence (≥90%)', value: highPct || 1, color: '#10b981' },
+    { name: 'Needs Review (70-90%)', value: medPct, color: '#f59e0b' },
+    { name: 'Low Confidence (<70%)', value: lowPct, color: '#ef4444' },
   ];
 
   const latencyData = [
@@ -33,9 +50,11 @@ export const AnalyticsPage: React.FC = () => {
       {/* Title Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-text-primary">Catalog Health & AI Telemetry</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-text-primary">
+            Catalog Health & AI Telemetry
+          </h1>
           <p className="text-xs text-text-muted mt-0.5">
-            Observability metrics covering extraction latency, confidence distributions, and human review rates.
+            Project-scoped observability for <strong>{activeProject?.name || 'Active Workspace'}</strong> ({total} SKUs • {acceptedList.length} Accepted • {rejectedList.length} Rejected).
           </p>
         </div>
       </div>
@@ -44,8 +63,8 @@ export const AnalyticsPage: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="p-5 rounded-2xl border border-border bg-surface">
           <span className="text-xs font-medium text-text-muted">Automation Efficiency Rate</span>
-          <p className="text-3xl font-extrabold text-ai-purple font-mono mt-1">91.4%</p>
-          <span className="text-xs text-emerald-400 mt-1 block">8.6% routed to HITL review</span>
+          <p className="text-3xl font-extrabold text-ai-purple font-mono mt-1">{automationRate}%</p>
+          <span className="text-xs text-emerald-400 mt-1 block">{pendingQueue.length} items pending HITL review</span>
         </div>
         <div className="p-5 rounded-2xl border border-border bg-surface">
           <span className="text-xs font-medium text-text-muted">Avg Processing Latency</span>
@@ -54,8 +73,8 @@ export const AnalyticsPage: React.FC = () => {
         </div>
         <div className="p-5 rounded-2xl border border-border bg-surface">
           <span className="text-xs font-medium text-text-muted">Catalog Health Index</span>
-          <p className="text-3xl font-extrabold text-emerald-400 font-mono mt-1">87 / 100</p>
-          <span className="text-xs text-emerald-400 mt-1 block">Amazon & Walmart compliant</span>
+          <p className="text-3xl font-extrabold text-emerald-400 font-mono mt-1">{highPct} / 100</p>
+          <span className="text-xs text-emerald-400 mt-1 block">Project isolated SLA compliance</span>
         </div>
       </div>
 
@@ -91,13 +110,13 @@ export const AnalyticsPage: React.FC = () => {
 
           <div className="grid grid-cols-3 gap-2 text-center text-xs">
             <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 font-mono font-bold">
-              High: 78%
+              High: {highPct}%
             </div>
             <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 font-mono font-bold">
-              Medium: 16%
+              Medium: {medPct}%
             </div>
             <div className="p-2 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 font-mono font-bold">
-              Low: 6%
+              Low: {lowPct}%
             </div>
           </div>
         </div>

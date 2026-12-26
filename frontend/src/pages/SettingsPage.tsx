@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Settings,
   ShieldCheck,
@@ -11,20 +11,69 @@ import {
   CheckCircle2,
   Lock,
   UserCheck,
+  FolderKanban,
 } from 'lucide-react';
 import { useAuth, Role, ROLE_PERMISSIONS } from '../context/AuthContext';
+import { useProject } from '../context/ProjectContext';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../components/ui/card';
 
 export const SettingsPage: React.FC = () => {
   const { user, can } = useAuth();
-  const [modelProvider, setModelProvider] = useState('DeepSeek-V3');
-  const [vectorDb, setVectorDb] = useState('PostgreSQL + pgvector');
-  const [confidenceThreshold, setConfidenceThreshold] = useState(70);
+  const { activeProject, activeProjectId, updateProject } = useProject();
+
+  const loadProjectSettings = (projId: string | null) => {
+    if (projId) {
+      const saved = localStorage.getItem(`ai_selleros_settings_${projId}`);
+      if (saved) {
+        try {
+          return JSON.parse(saved);
+        } catch (e) {}
+      }
+    }
+    return {
+      modelProvider: 'DeepSeek-V3',
+      vectorDb: 'PostgreSQL + pgvector',
+      confidenceThreshold: 70,
+    };
+  };
+
+  const initial = loadProjectSettings(activeProjectId);
+  const [modelProvider, setModelProvider] = useState<string>(initial.modelProvider);
+  const [vectorDb, setVectorDb] = useState<string>(initial.vectorDb);
+  const [confidenceThreshold, setConfidenceThreshold] = useState<number>(initial.confidenceThreshold);
+  const [projectNameInput, setProjectNameInput] = useState<string>(activeProject?.name || '');
+  const [projectDescInput, setProjectDescInput] = useState<string>(activeProject?.description || '');
   const [savedSuccess, setSavedSuccess] = useState(false);
 
+  const loadedProjectRef = useRef<string | null>(activeProjectId);
+
+  useEffect(() => {
+    if (activeProjectId && loadedProjectRef.current !== activeProjectId) {
+      loadedProjectRef.current = activeProjectId;
+      const next = loadProjectSettings(activeProjectId);
+      setModelProvider(next.modelProvider);
+      setVectorDb(next.vectorDb);
+      setConfidenceThreshold(next.confidenceThreshold);
+      setProjectNameInput(activeProject?.name || '');
+      setProjectDescInput(activeProject?.description || '');
+    }
+  }, [activeProjectId, activeProject]);
+
   const handleSave = () => {
+    if (activeProjectId) {
+      localStorage.setItem(
+        `ai_selleros_settings_${activeProjectId}`,
+        JSON.stringify({ modelProvider, vectorDb, confidenceThreshold })
+      );
+      if (projectNameInput.trim()) {
+        updateProject(activeProjectId, {
+          name: projectNameInput.trim(),
+          description: projectDescInput.trim(),
+        });
+      }
+    }
     setSavedSuccess(true);
     setTimeout(() => setSavedSuccess(false), 2000);
   };
@@ -65,12 +114,12 @@ export const SettingsPage: React.FC = () => {
         <div>
           <div className="flex items-center space-x-2">
             <h1 className="text-2xl font-bold tracking-tight text-text-primary">
-              Authentication, RBAC & Platform Settings
+              Project Settings, RBAC & AI Configuration
             </h1>
-            <Badge variant="premium">v2.4 GA</Badge>
+            <Badge variant="premium">Project Scoped</Badge>
           </div>
           <p className="text-xs text-text-muted mt-0.5">
-            Manage multi-tenant role authorizations, user accounts, pgvector parameters, and AI model grounding thresholds.
+            Active Project: <strong className="text-text-primary">{activeProject?.name || 'Workspace'}</strong> (ID: <span className="font-mono">{activeProjectId}</span>). Configure isolated AI thresholds and workspace details.
           </p>
         </div>
 
@@ -200,6 +249,41 @@ export const SettingsPage: React.FC = () => {
           </div>
         </CardContent>
       </Card>
+
+      {/* Active Project Workspace Details */}
+      {activeProject && (
+        <Card className="border-accent/30 bg-accent/[0.02]">
+          <CardHeader className="pb-3">
+            <div className="flex items-center space-x-2">
+              <FolderKanban className="w-4 h-4 text-accent" />
+              <CardTitle>Active Project Identity & Scope</CardTitle>
+            </div>
+            <CardDescription>
+              Every catalog, product, review decision, and mapping rule on this workspace is strictly isolated to this project ID.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            <div className="space-y-1">
+              <label className="font-bold text-text-primary block">Project Name</label>
+              <input
+                type="text"
+                value={projectNameInput}
+                onChange={(e) => setProjectNameInput(e.target.value)}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-text-primary focus:outline-none focus:border-accent"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-bold text-text-primary block">Project Description</label>
+              <input
+                type="text"
+                value={projectDescInput}
+                onChange={(e) => setProjectDescInput(e.target.value)}
+                className="w-full px-3 py-2 bg-surface border border-border rounded-xl text-text-primary focus:outline-none focus:border-accent"
+              />
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Settings Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

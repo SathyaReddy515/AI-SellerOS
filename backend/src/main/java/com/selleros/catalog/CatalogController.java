@@ -1,5 +1,6 @@
 package com.selleros.catalog;
 
+import com.selleros.project.ProjectAuthorizationService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -14,49 +15,32 @@ import java.util.UUID;
 public class CatalogController {
 
     private final CatalogRepository catalogRepository;
+    private final ProjectAuthorizationService authService;
 
-    public CatalogController(CatalogRepository catalogRepository) {
+    public CatalogController(CatalogRepository catalogRepository, ProjectAuthorizationService authService) {
         this.catalogRepository = catalogRepository;
+        this.authService = authService;
     }
 
     @GetMapping
-    public ResponseEntity<List<CatalogEntity>> getCatalogs() {
-        List<CatalogEntity> catalogs = catalogRepository.findAll();
-        if (catalogs.isEmpty()) {
-            // Seed initial default catalogs if empty for demo operationality
-            UUID defaultOrgId = UUID.fromString("00000000-0000-0000-0000-000000000001");
-            CatalogEntity cat1 = new CatalogEntity(
-                    defaultOrgId,
-                    "Nordic Apparel Spring Supplier Catalog 2026",
-                    "nordic_apparel_spring_2026.xlsx",
-                    "XLSX",
-                    1250,
-                    "Amazon"
-            );
-            CatalogEntity cat2 = new CatalogEntity(
-                    defaultOrgId,
-                    "Apex Tech Electronics Master Feed v4",
-                    "apex_tech_master_feed.csv",
-                    "CSV",
-                    840,
-                    "Shopify"
-            );
-            CatalogEntity cat3 = new CatalogEntity(
-                    defaultOrgId,
-                    "Lumina Living Furniture Specification Sheets",
-                    "lumina_living_spec_sheets.pdf",
-                    "PDF",
-                    310,
-                    "Walmart"
-            );
-            catalogs = catalogRepository.saveAll(List.of(cat1, cat2, cat3));
+    public ResponseEntity<List<CatalogEntity>> getCatalogs(
+            @RequestParam(value = "projectId", required = false) UUID projectId) {
+        if (projectId != null) {
+            authService.verifyProjectAccess(projectId);
+            return ResponseEntity.ok(catalogRepository.findByProjectId(projectId));
         }
-        return ResponseEntity.ok(catalogs);
+        UUID orgId = authService.resolveCurrentOrganizationId();
+        return ResponseEntity.ok(catalogRepository.findByOrganizationId(orgId));
     }
 
     @PostMapping
-    public ResponseEntity<CatalogEntity> createCatalog(@RequestBody Map<String, Object> body) {
-        UUID orgId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+    public ResponseEntity<CatalogEntity> createCatalog(
+            @RequestParam(value = "projectId", required = false) UUID projectId,
+            @RequestBody Map<String, Object> body) {
+        UUID orgId = authService.resolveCurrentOrganizationId();
+        if (projectId != null) {
+            orgId = authService.verifyProjectAccess(projectId).getOrganizationId();
+        }
         String name = (String) body.getOrDefault("name", "New Supplier Catalog");
         String fileName = (String) body.getOrDefault("fileName", "supplier_upload.xlsx");
         String fileType = (String) body.getOrDefault("fileType", "XLSX");
@@ -64,16 +48,21 @@ public class CatalogController {
         Integer totalProducts = (Integer) body.getOrDefault("totalProducts", 100);
 
         CatalogEntity entity = new CatalogEntity(orgId, name, fileName, fileType, totalProducts, marketplace);
+        entity.setProjectId(projectId);
         return ResponseEntity.ok(catalogRepository.save(entity));
     }
 
     @PostMapping("/{id}/upload")
     public ResponseEntity<Map<String, Object>> uploadSupplierCatalog(
             @PathVariable("id") String catalogId,
+            @RequestParam(value = "projectId", required = false) UUID projectId,
             @RequestParam("file") MultipartFile file,
             @RequestParam(value = "marketplace", required = false, defaultValue = "Amazon") String marketplace) {
 
-        UUID orgId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID orgId = authService.resolveCurrentOrganizationId();
+        if (projectId != null) {
+            orgId = authService.verifyProjectAccess(projectId).getOrganizationId();
+        }
         CatalogEntity catalog = new CatalogEntity(
                 orgId,
                 "Uploaded Catalog: " + file.getOriginalFilename(),
@@ -82,14 +71,30 @@ public class CatalogController {
                 50,
                 marketplace
         );
+        catalog.setProjectId(projectId);
         catalogRepository.save(catalog);
 
         Map<String, Object> response = new HashMap<>();
         response.put("jobId", UUID.randomUUID().toString());
         response.put("catalogId", catalog.getId().toString());
+        response.put("projectId", projectId != null ? projectId.toString() : null);
         response.put("status", "PROCESSING");
         response.put("message", "File uploaded successfully to Object Storage. Processing pipeline initiated.");
 
         return ResponseEntity.ok(response);
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Map<String, String>> deleteCatalog(
+            @PathVariable("id") UUID id,
+            @RequestParam(value = "projectId", required = false) UUID projectId) {
+        var found = projectId != null
+                ? catalogRepository.findByIdAndProjectId(id, projectId)
+                : catalogRepository.findById(id);
+        return found.map(c -> {
+            if (c.getProjectId() != null) authService.verifyProjectAccess(c.getProjectId());
+            catalogRepository.delete(c);
+            return ResponseEntity.ok(Map.of("status", "DELETED", "id", id.toString()));
+        }).orElseGet(() -> ResponseEntity.notFound().build());
     }
 }

@@ -16,6 +16,9 @@ public class ReviewTaskEntity {
     @Column(name = "organization_id", nullable = false)
     private UUID organizationId;
 
+    @Column(name = "project_id")
+    private UUID projectId;
+
     @Column(name = "product_id")
     private UUID productId;
 
@@ -40,13 +43,23 @@ public class ReviewTaskEntity {
     @Column(nullable = false)
     private String status = "PENDING"; // PENDING, APPROVED, REJECTED, EDITED
 
+    @Column(name = "decision_reason", columnDefinition = "TEXT")
+    private String decisionReason;
+
+    @Column(name = "reviewed_by")
+    private String reviewedBy;
+
+    @Column(name = "reviewed_at")
+    private ZonedDateTime reviewedAt;
+
     @Column(name = "created_at")
     private ZonedDateTime createdAt = ZonedDateTime.now();
 
     public ReviewTaskEntity() {}
 
-    public ReviewTaskEntity(UUID organizationId, UUID productId, String fieldKey, String fieldName, String originalValue, String aiValue, BigDecimal confidence, String confidenceLevel) {
+    public ReviewTaskEntity(UUID organizationId, UUID projectId, UUID productId, String fieldKey, String fieldName, String originalValue, String aiValue, BigDecimal confidence, String confidenceLevel) {
         this.organizationId = organizationId;
+        this.projectId = projectId;
         this.productId = productId;
         this.fieldKey = fieldKey;
         this.fieldName = fieldName;
@@ -62,6 +75,9 @@ public class ReviewTaskEntity {
 
     public UUID getOrganizationId() { return organizationId; }
     public void setOrganizationId(UUID organizationId) { this.organizationId = organizationId; }
+
+    public UUID getProjectId() { return projectId; }
+    public void setProjectId(UUID projectId) { this.projectId = projectId; }
 
     public UUID getProductId() { return productId; }
     public void setProductId(UUID productId) { this.productId = productId; }
@@ -86,6 +102,15 @@ public class ReviewTaskEntity {
 
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+
+    public String getDecisionReason() { return decisionReason; }
+    public void setDecisionReason(String decisionReason) { this.decisionReason = decisionReason; }
+
+    public String getReviewedBy() { return reviewedBy; }
+    public void setReviewedBy(String reviewedBy) { this.reviewedBy = reviewedBy; }
+
+    public ZonedDateTime getReviewedAt() { return reviewedAt; }
+    public void setReviewedAt(ZonedDateTime reviewedAt) { this.reviewedAt = reviewedAt; }
 
     public ZonedDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(ZonedDateTime createdAt) { this.createdAt = createdAt; }

@@ -182,10 +182,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <Button
                   variant="glow"
                   size="sm"
-                  onClick={() => onEnterApp('dashboard')}
+                  onClick={() => onEnterApp('projects')}
                   className="gap-1.5 shadow-glow-ai h-8 text-xs px-3"
                 >
-                  <span>Launch Workspace</span>
+                  <span>Project Dashboard</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </Button>
 
@@ -257,7 +257,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               variant="glow"
               size="lg"
               onClick={() => {
-                if (isAuthenticated) onEnterApp('dashboard');
+                if (isAuthenticated) onEnterApp('projects');
                 else openSignUp();
               }}
               className="text-sm sm:text-base px-6 shadow-glow-ai"
@@ -1027,7 +1027,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         open={authModalOpen}
         onOpenChange={setAuthModalOpen}
         defaultTab={authDefaultTab}
-        onSuccess={() => onEnterApp('dashboard')}
+        onSuccess={() => onEnterApp('projects')}
       />
     </div>
   );

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ShieldAlert,
   CheckCircle2,
@@ -42,9 +42,16 @@ export const ReviewQueuePage: React.FC<ReviewQueuePageProps> = ({ initialTab = '
     bulkApproveReviews,
     reopenReview,
     isProcessing,
+    error,
+    clearError,
   } = useReview();
 
   const [activeTab, setActiveTab] = useState<'pending' | 'accepted' | 'rejected' | 'history'>(initialTab);
+
+  // Sync tab when sidebar navigation changes initialTab
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
   const [activeCitation, setActiveCitation] = useState<SourceCitation | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -95,6 +102,19 @@ export const ReviewQueuePage: React.FC<ReviewQueuePageProps> = ({ initialTab = '
         <div className="fixed bottom-6 right-6 z-50 flex items-center space-x-2.5 px-4 py-3 rounded-2xl border border-emerald-500/40 bg-surface shadow-2xl animate-in fade-in">
           <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
           <span className="text-xs font-semibold text-text-primary">{toastMessage}</span>
+        </div>
+      )}
+
+      {/* Error Alert Banner */}
+      {error && (
+        <div className="p-4 rounded-2xl border border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs flex items-center justify-between">
+          <div className="flex items-center space-x-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span className="font-semibold">{error}</span>
+          </div>
+          <button onClick={clearError} className="underline font-semibold ml-4">
+            Dismiss
+          </button>
         </div>
       )}
 

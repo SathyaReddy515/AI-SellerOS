@@ -2,6 +2,7 @@ package com.selleros.ai;
 
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.beans.factory.annotation.Value;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -10,10 +11,15 @@ import java.util.Map;
 public class AIServiceClient {
 
     private final RestTemplate restTemplate;
-    private final String aiServiceBaseUrl = "http://localhost:8000/api/v1";
+    private final String aiServiceBaseUrl;
 
-    public AIServiceClient() {
+    public AIServiceClient(@Value("${AI_SERVICE_BASE_URL:http://localhost:8000/api/v1}") String aiServiceBaseUrl) {
         this.restTemplate = new RestTemplate();
+        String normalized = aiServiceBaseUrl.replaceAll("/+$", "");
+        if (!normalized.endsWith("/api/v1")) {
+            normalized = normalized + "/api/v1";
+        }
+        this.aiServiceBaseUrl = normalized;
     }
 
     public Map<String, Object> extractProduct(String catalogId, String sourceFilename, String documentContent) {

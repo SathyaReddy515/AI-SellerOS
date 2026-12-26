@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Layers,
   ArrowRight,
@@ -19,6 +19,7 @@ import {
   History,
   Save,
   RotateCcw,
+  Edit2,
 } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
@@ -26,6 +27,16 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../co
 import { useProject } from '../context/ProjectContext';
 import { useCatalogContext } from '../context/CatalogContext';
 import { MarketplaceType, CanonicalProduct } from '../types';
+import { mappingService } from '../services/mappingService';
+
+interface MappingHistoryEntry {
+  id: string;
+  channel: MarketplaceType;
+  action: 'CREATED' | 'UPDATED' | 'DELETED' | 'RESET';
+  summary: string;
+  changedBy: string;
+  changedAt: string;
+}
 
 interface AttributeMappingRule {
   id: string;
@@ -107,16 +118,25 @@ export const EcommerceMappingPage: React.FC = () => {
   const { products } = useCatalogContext();
 
   const [activeChannel, setActiveChannel] = useState<MarketplaceType>('Amazon');
+  const [viewMode, setViewMode] = useState<'mappings' | 'history'>('mappings');
   const [copied, setCopied] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // New Rule Form State
+  // New / Edit Rule Form State
   const [isAddingRule, setIsAddingRule] = useState(false);
+  const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
   const [newCanonicalField, setNewCanonicalField] = useState('attributes.warranty');
   const [newTargetField, setNewTargetField] = useState('warranty_description');
   const [newTargetType, setNewTargetType] = useState('String');
   const [newRuleType, setNewRuleType] = useState<AttributeMappingRule['rule']>('DIRECT');
   const [newDesc, setNewDesc] = useState('Custom mapped warranty statement');
+
+  const getDefaultChannelMappings = (): Record<MarketplaceType, AttributeMappingRule[]> => ({
+    Amazon: DEFAULT_CHANNEL_SPECS.Amazon.defaultRules,
+    Shopify: DEFAULT_CHANNEL_SPECS.Shopify.defaultRules,
+    Walmart: DEFAULT_CHANNEL_SPECS.Walmart.defaultRules,
+    eBay: DEFAULT_CHANNEL_SPECS.eBay.defaultRules,
+  });
 
   // Load project-scoped mappings
   const [channelMappings, setChannelMappings] = useState<Record<MarketplaceType, AttributeMappingRule[]>>(() => {
@@ -124,43 +144,79 @@ export const EcommerceMappingPage: React.FC = () => {
     const saved = localStorage.getItem(`ai_selleros_mappings_${activeProjectId}`);
     if (saved) {
       try {
+        const parsed = JSON.parse(saved);
+        if (parsed && !Array.isArray(parsed)) return parsed;
+      } catch (e) {}
+    }
+    return getDefaultChannelMappings();
+  });
+
+  // Load project-scoped mapping history
+  const [mappingHistory, setMappingHistory] = useState<MappingHistoryEntry[]>(() => {
+    if (!activeProjectId) return [];
+    const saved = localStorage.getItem(`ai_selleros_mapping_history_${activeProjectId}`);
+    if (saved) {
+      try {
         return JSON.parse(saved);
       } catch (e) {}
     }
-    return {
-      Amazon: DEFAULT_CHANNEL_SPECS.Amazon.defaultRules,
-      Shopify: DEFAULT_CHANNEL_SPECS.Shopify.defaultRules,
-      Walmart: DEFAULT_CHANNEL_SPECS.Walmart.defaultRules,
-      eBay: DEFAULT_CHANNEL_SPECS.eBay.defaultRules,
-    };
+    return [];
   });
 
-  // Reload mappings when switching projects
+  const loadedProjectRef = useRef<string | null>(activeProjectId);
+
+  // Reload mappings & history cleanly when switching projects
   useEffect(() => {
-    if (!activeProjectId) return;
-    const saved = localStorage.getItem(`ai_selleros_mappings_${activeProjectId}`);
-    if (saved) {
-      try {
-        setChannelMappings(JSON.parse(saved));
-        return;
-      } catch (e) {}
+    if (!activeProjectId) {
+      loadedProjectRef.current = null;
+      return;
     }
-    const defaults = {
-      Amazon: DEFAULT_CHANNEL_SPECS.Amazon.defaultRules,
-      Shopify: DEFAULT_CHANNEL_SPECS.Shopify.defaultRules,
-      Walmart: DEFAULT_CHANNEL_SPECS.Walmart.defaultRules,
-      eBay: DEFAULT_CHANNEL_SPECS.eBay.defaultRules,
-    };
-    setChannelMappings(defaults);
-    localStorage.setItem(`ai_selleros_mappings_${activeProjectId}`, JSON.stringify(defaults));
+
+    if (loadedProjectRef.current !== activeProjectId) {
+      loadedProjectRef.current = activeProjectId;
+      setIsAddingRule(false);
+      setEditingRuleId(null);
+
+      const saved = localStorage.getItem(`ai_selleros_mappings_${activeProjectId}`);
+      let nextMappings = getDefaultChannelMappings();
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          if (parsed && !Array.isArray(parsed)) nextMappings = parsed;
+        } catch (e) {}
+      }
+      setChannelMappings(nextMappings);
+      localStorage.setItem(`ai_selleros_mappings_${activeProjectId}`, JSON.stringify(nextMappings));
+
+      const savedHist = localStorage.getItem(`ai_selleros_mapping_history_${activeProjectId}`);
+      setMappingHistory(savedHist ? JSON.parse(savedHist) : []);
+    }
   }, [activeProjectId]);
 
-  // Sync to project-scoped localStorage
+  // Sync to project-scoped localStorage ONLY if loadedProjectRef matches activeProjectId
   useEffect(() => {
-    if (activeProjectId) {
+    if (activeProjectId && loadedProjectRef.current === activeProjectId) {
       localStorage.setItem(`ai_selleros_mappings_${activeProjectId}`, JSON.stringify(channelMappings));
     }
   }, [channelMappings, activeProjectId]);
+
+  useEffect(() => {
+    if (activeProjectId && loadedProjectRef.current === activeProjectId) {
+      localStorage.setItem(`ai_selleros_mapping_history_${activeProjectId}`, JSON.stringify(mappingHistory));
+    }
+  }, [mappingHistory, activeProjectId]);
+
+  const recordMappingHistory = (channel: MarketplaceType, action: MappingHistoryEntry['action'], summary: string) => {
+    const entry: MappingHistoryEntry = {
+      id: `mhist-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      channel,
+      action,
+      summary,
+      changedBy: 'Catalog Operator',
+      changedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    };
+    setMappingHistory((prev) => [entry, ...prev]);
+  };
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -169,35 +225,87 @@ export const EcommerceMappingPage: React.FC = () => {
 
   const currentRules = channelMappings[activeChannel] || [];
 
-  const handleAddRule = (e: React.FormEvent) => {
+  const handleSaveRule = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTargetField.trim()) return;
+    if (!newTargetField.trim() || !activeProjectId) return;
 
-    const newRule: AttributeMappingRule = {
-      id: `rule-${Date.now()}`,
-      canonicalField: newCanonicalField.trim(),
-      targetField: newTargetField.trim(),
-      targetType: newTargetType.trim(),
-      rule: newRuleType,
-      status: 'CUSTOM',
-      description: newDesc.trim() || 'Custom operator attribute mapping',
-    };
+    if (editingRuleId) {
+      setChannelMappings((prev) => ({
+        ...prev,
+        [activeChannel]: prev[activeChannel].map((r) =>
+          r.id === editingRuleId
+            ? {
+                ...r,
+                canonicalField: newCanonicalField.trim(),
+                targetField: newTargetField.trim(),
+                targetType: newTargetType.trim(),
+                rule: newRuleType,
+                status: 'CUSTOM',
+                description: newDesc.trim() || r.description,
+              }
+            : r
+        ),
+      }));
+      recordMappingHistory(activeChannel, 'UPDATED', `Updated "${newCanonicalField} → ${newTargetField}" (${newRuleType})`);
+      mappingService.updateMapping(activeProjectId, editingRuleId, {
+        canonicalField: newCanonicalField.trim(),
+        targetField: newTargetField.trim(),
+        transformationRule: newRuleType,
+      }).catch(() => {});
+      showToast(`✓ Updated mapping "${newCanonicalField} → ${newTargetField}" for ${activeChannel}`);
+    } else {
+      const newRule: AttributeMappingRule = {
+        id: `rule-${Date.now()}`,
+        canonicalField: newCanonicalField.trim(),
+        targetField: newTargetField.trim(),
+        targetType: newTargetType.trim(),
+        rule: newRuleType,
+        status: 'CUSTOM',
+        description: newDesc.trim() || 'Custom operator attribute mapping',
+      };
 
-    setChannelMappings((prev) => ({
-      ...prev,
-      [activeChannel]: [...prev[activeChannel], newRule],
-    }));
+      setChannelMappings((prev) => ({
+        ...prev,
+        [activeChannel]: [...prev[activeChannel], newRule],
+      }));
+      recordMappingHistory(activeChannel, 'CREATED', `Added "${newCanonicalField} → ${newTargetField}" (${newRuleType})`);
+      mappingService.createMapping(activeProjectId, {
+        channel: activeChannel,
+        canonicalField: newCanonicalField.trim(),
+        targetField: newTargetField.trim(),
+        targetType: newTargetType.trim(),
+        transformationRule: newRuleType,
+      }).catch(() => {});
+      showToast(`✓ Added custom mapping "${newCanonicalField} → ${newTargetField}" for ${activeChannel}`);
+    }
 
     setIsAddingRule(false);
+    setEditingRuleId(null);
     setNewTargetField('');
-    showToast(`✓ Added custom mapping "${newCanonicalField} → ${newTargetField}" for ${activeChannel}`);
+  };
+
+  const handleStartEdit = (rule: AttributeMappingRule) => {
+    setEditingRuleId(rule.id);
+    setNewCanonicalField(rule.canonicalField);
+    setNewTargetField(rule.targetField);
+    setNewTargetType(rule.targetType);
+    setNewRuleType(rule.rule);
+    setNewDesc(rule.description);
+    setIsAddingRule(true);
   };
 
   const handleDeleteRule = (ruleId: string) => {
+    const target = currentRules.find((r) => r.id === ruleId);
     setChannelMappings((prev) => ({
       ...prev,
       [activeChannel]: prev[activeChannel].filter((r) => r.id !== ruleId),
     }));
+    if (target) {
+      recordMappingHistory(activeChannel, 'DELETED', `Removed "${target.canonicalField} → ${target.targetField}"`);
+    }
+    if (activeProjectId) {
+      mappingService.deleteMapping(activeProjectId, ruleId).catch(() => {});
+    }
     showToast(`✓ Removed mapping rule`);
   };
 
@@ -206,6 +314,7 @@ export const EcommerceMappingPage: React.FC = () => {
       ...prev,
       [activeChannel]: DEFAULT_CHANNEL_SPECS[activeChannel].defaultRules,
     }));
+    recordMappingHistory(activeChannel, 'RESET', `Reset ${activeChannel} mappings to enterprise defaults`);
     showToast(`✓ Reset ${activeChannel} mappings to standard enterprise defaults.`);
   };
 
@@ -355,28 +464,96 @@ export const EcommerceMappingPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 2. Channel Navigation Tabs */}
-      <div className="flex items-center space-x-2 border-b border-border pb-3 overflow-x-auto">
-        {(['Amazon', 'Shopify', 'Walmart', 'eBay'] as MarketplaceType[]).map((channel) => {
-          const isActive = activeChannel === channel;
-          return (
-            <button
-              key={channel}
-              onClick={() => setActiveChannel(channel)}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center space-x-2 shrink-0 ${
-                isActive
-                  ? 'bg-accent text-white shadow-glow-ai'
-                  : 'bg-surface border border-border text-text-muted hover:text-text-primary hover:border-accent/40'
-              }`}
-            >
-              <span>{channel}</span>
-              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${isActive ? 'bg-white/20 text-white' : 'bg-surface-elevated text-text-muted'}`}>
-                {channelMappings[channel]?.length || 0} fields
-              </span>
-            </button>
-          );
-        })}
+      {/* 2. View Mode & Channel Navigation Tabs */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
+        <div className="flex items-center space-x-2 overflow-x-auto">
+          {(['Amazon', 'Shopify', 'Walmart', 'eBay'] as MarketplaceType[]).map((channel) => {
+            const isActive = activeChannel === channel && viewMode === 'mappings';
+            return (
+              <button
+                key={channel}
+                onClick={() => {
+                  setViewMode('mappings');
+                  setActiveChannel(channel);
+                }}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center space-x-2 shrink-0 ${
+                  isActive
+                    ? 'bg-accent text-white shadow-glow-ai'
+                    : 'bg-surface border border-border text-text-muted hover:text-text-primary hover:border-accent/40'
+                }`}
+              >
+                <span>{channel}</span>
+                <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${isActive ? 'bg-white/20 text-white' : 'bg-surface-elevated text-text-muted'}`}>
+                  {channelMappings[channel]?.length || 0} fields
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          onClick={() => setViewMode(viewMode === 'history' ? 'mappings' : 'history')}
+          className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center space-x-2 shrink-0 ${
+            viewMode === 'history'
+              ? 'bg-accent text-white shadow-glow-ai'
+              : 'bg-surface border border-border text-text-muted hover:text-text-primary'
+          }`}
+        >
+          <History className="w-3.5 h-3.5" />
+          <span>Mapping History ({mappingHistory.length})</span>
+        </button>
       </div>
+
+      {viewMode === 'history' ? (
+        <Card className="border-border shadow-md">
+          <CardHeader className="border-b border-border bg-surface-elevated/40 pb-3">
+            <CardTitle className="text-sm font-bold flex items-center gap-2">
+              <History className="w-4 h-4 text-accent" />
+              <span>Project Mapping Configuration History ({mappingHistory.length})</span>
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Isolated audit log of mapping rule additions, edits, and resets for "{activeProject?.name}".
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="p-0">
+            {mappingHistory.length === 0 ? (
+              <div className="p-10 text-center text-xs text-text-muted">
+                No mapping changes recorded in this project yet. Add, edit, or reset a mapping rule to log changes here.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-surface-elevated border-b border-border text-text-muted font-medium">
+                    <tr>
+                      <th className="p-3">Time</th>
+                      <th className="p-3">Channel</th>
+                      <th className="p-3">Action</th>
+                      <th className="p-3">Change Summary</th>
+                      <th className="p-3">Changed By</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {mappingHistory.map((h) => (
+                      <tr key={h.id} className="hover:bg-surface-elevated/50">
+                        <td className="p-3 font-mono text-[11px] text-text-muted">{h.changedAt}</td>
+                        <td className="p-3 font-semibold text-text-primary">{h.channel}</td>
+                        <td className="p-3">
+                          <Badge variant="outline" className="text-[10px] font-mono">
+                            {h.action}
+                          </Badge>
+                        </td>
+                        <td className="p-3 font-mono text-text-primary">{h.summary}</td>
+                        <td className="p-3 text-text-muted">{h.changedBy}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      ) : (
+        <>
 
       {/* Channel Schema Details Bar */}
       <div className="p-4 rounded-2xl bg-surface border border-border flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
@@ -406,17 +583,20 @@ export const EcommerceMappingPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 3. Add Custom Mapping Rule Form Drawer */}
+      {/* 3. Add / Edit Custom Mapping Rule Form Drawer */}
       {isAddingRule && (
         <Card className="border-accent/40 bg-accent/[0.02] shadow-md animate-in fade-in">
           <CardHeader className="pb-3 border-b border-border">
             <div className="flex items-center justify-between">
               <CardTitle className="text-sm font-bold flex items-center gap-2">
-                <Plus className="w-4 h-4 text-accent" />
-                <span>Add Custom Field Mapping for {activeChannel}</span>
+                {editingRuleId ? <Edit2 className="w-4 h-4 text-accent" /> : <Plus className="w-4 h-4 text-accent" />}
+                <span>{editingRuleId ? `Edit Mapping Rule for ${activeChannel}` : `Add Custom Field Mapping for ${activeChannel}`}</span>
               </CardTitle>
               <button
-                onClick={() => setIsAddingRule(false)}
+                onClick={() => {
+                  setIsAddingRule(false);
+                  setEditingRuleId(null);
+                }}
                 className="text-text-muted hover:text-text-primary text-xs"
               >
                 Cancel
@@ -424,7 +604,7 @@ export const EcommerceMappingPage: React.FC = () => {
             </div>
           </CardHeader>
           <CardContent className="p-4">
-            <form onSubmit={handleAddRule} className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
+            <form onSubmit={handleSaveRule} className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
               <div className="space-y-1">
                 <label className="font-bold text-text-primary block">Canonical Source Field</label>
                 <input
@@ -524,13 +704,22 @@ export const EcommerceMappingPage: React.FC = () => {
                           <span className="text-[10px] text-text-muted font-mono">{rule.targetType}</span>
                         </td>
                         <td className="p-3 text-right">
-                          <button
-                            onClick={() => handleDeleteRule(rule.id)}
-                            className="p-1 rounded-lg text-text-muted hover:text-red-500 hover:bg-surface-elevated transition-colors"
-                            title="Remove mapping rule"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          <div className="inline-flex items-center space-x-1">
+                            <button
+                              onClick={() => handleStartEdit(rule)}
+                              className="p-1 rounded-lg text-text-muted hover:text-accent hover:bg-surface-elevated transition-colors"
+                              title="Edit mapping rule"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => handleDeleteRule(rule.id)}
+                              className="p-1 rounded-lg text-text-muted hover:text-red-500 hover:bg-surface-elevated transition-colors"
+                              title="Remove mapping rule"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -566,6 +755,8 @@ export const EcommerceMappingPage: React.FC = () => {
           </Card>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };

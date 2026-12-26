@@ -15,6 +15,9 @@ public class KnowledgeChunkEntity {
     @Column(name = "organization_id", nullable = false)
     private UUID organizationId;
 
+    @Column(name = "project_id")
+    private UUID projectId;
+
     @Column(name = "document_title", nullable = false)
     private String documentTitle;
 
@@ -45,6 +48,9 @@ public class KnowledgeChunkEntity {
 
     public UUID getOrganizationId() { return organizationId; }
     public void setOrganizationId(UUID organizationId) { this.organizationId = organizationId; }
+
+    public UUID getProjectId() { return projectId; }
+    public void setProjectId(UUID projectId) { this.projectId = projectId; }
 
     public String getDocumentTitle() { return documentTitle; }
     public void setDocumentTitle(String documentTitle) { this.documentTitle = documentTitle; }

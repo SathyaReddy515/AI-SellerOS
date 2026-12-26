@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { mockMarketplaces, generate1000Products } from '../data/mockData';
+import React, { useState, useEffect, useRef } from 'react';
+import { mockMarketplaces } from '../data/mockData';
 import {
   Store,
   CheckCircle2,
@@ -30,6 +30,7 @@ import { ChannelConnectionModal } from '../components/marketplaces/ChannelConnec
 import { ChannelPushModal } from '../components/ChannelPushModal';
 import { CanonicalProduct } from '../types';
 import { useCatalogContext } from '../context/CatalogContext';
+import { useProject } from '../context/ProjectContext';
 
 // Helper to generate realistic SP-API / GraphQL / MP feed payloads using supplier products
 const generateFeedPayloads = (channel: string, items: CanonicalProduct[]) => {
@@ -116,7 +117,12 @@ const generateFeedPayloads = (channel: string, items: CanonicalProduct[]) => {
   };
 };
 
-export const MarketplacesPage: React.FC = () => {
+interface MarketplacesPageProps {
+  onNavigate?: (pageId: string) => void;
+}
+
+export const MarketplacesPage: React.FC<MarketplacesPageProps> = ({ onNavigate }) => {
+  const { activeProjectId, activeProject } = useProject();
   const { products } = useCatalogContext();
   const [selectedMapper, setSelectedMapper] = useState<'Amazon' | 'Shopify' | 'Walmart' | 'eBay'>('Amazon');
   const [isExporting, setIsExporting] = useState(false);
@@ -124,126 +130,97 @@ export const MarketplacesPage: React.FC = () => {
   const [copiedPayload, setCopiedPayload] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Track which products have been pushed by the user (persisted in localStorage)
-  const [pushedProductIds, setPushedProductIds] = useState<Set<string>>(() => {
-    const saved = localStorage.getItem('ai_selleros_pushed_product_ids');
+  const loadProjectPushedIds = (projId: string | null): Set<string> => {
+    if (!projId) return new Set();
+    const saved = localStorage.getItem(`ai_selleros_pushed_product_ids_${projId}`);
     if (saved) {
       try {
         return new Set(JSON.parse(saved));
       } catch (e) {}
     }
     return new Set();
-  });
+  };
 
-  // Feed Submission Logs state (persisted in localStorage)
-  const [feedLogs, setFeedLogs] = useState<FeedSubmissionLog[]>(() => {
-    const saved = localStorage.getItem('ai_selleros_feed_logs_v3');
+  const loadProjectFeedLogs = (projId: string | null, itemCount: number): FeedSubmissionLog[] => {
+    if (!projId) return [];
+    const saved = localStorage.getItem(`ai_selleros_feed_logs_${projId}`);
     if (saved) {
       try {
         return JSON.parse(saved);
       } catch (e) {}
     }
-    // Default initial logs reflecting current products
-    return [
-      {
-        id: 'FEED-AMZ-2026-9812',
-        channel: 'Amazon',
-        feedType: 'POST_PRODUCT_DATA (Flat File v4.1)',
-        skuCount: products.length || 5,
-        submittedAt: 'Today at 13:10',
-        status: 'SUCCESS',
-        errorsCount: 0,
-        warningsCount: 0,
-        feedFileName: 'amazon_sp_api_feed_9812.tsv',
-        rawPayloadSnippet: 'feed_product_type\titem_sku\tstandard_price\tbrand_name\nclothing\tSKU-001\t34.99\tSupplier',
-      },
-      {
-        id: 'FEED-SHOP-2026-8711',
-        channel: 'Shopify',
-        feedType: 'GraphQL productCreateBatch',
-        skuCount: products.length || 5,
-        submittedAt: 'Today at 12:45',
-        status: 'SUCCESS',
-        errorsCount: 0,
-        warningsCount: 0,
-        feedFileName: 'shopify_graphql_batch_8711.json',
-        rawPayloadSnippet: '{"input": {"title": "Supplier Catalog Batch", "variants": [{"sku": "SKU-001", "price": "31.49"}]}}',
-      },
-      {
-        id: 'FEED-WMT-2026-7643',
-        channel: 'Walmart',
-        feedType: 'Item Spec 4.2 MP Feed',
-        skuCount: products.length || 5,
-        submittedAt: 'Today at 11:30',
-        status: 'WARNING',
-        errorsCount: 0,
-        warningsCount: 2,
-        feedFileName: 'walmart_spec_4_2_feed_7643.json',
-        rawPayloadSnippet: '{"ItemFeedHeader": {"version": "4.2"}, "Item": [{"sku": "SKU-001", "productName": "Supplier Catalog"}]}',
-      },
-      {
-        id: 'FEED-EBAY-2026-6520',
-        channel: 'eBay',
-        feedType: 'Inventory REST bulkCreateOrReplace',
-        skuCount: products.length || 5,
-        submittedAt: 'Yesterday at 18:20',
-        status: 'IN_PROGRESS',
-        errorsCount: 0,
-        warningsCount: 0,
-        feedFileName: 'ebay_inventory_payload_6520.json',
-        rawPayloadSnippet: '{"requests": [{"sku": "SKU-001", "marketplaceId": "EBAY_US", "price": {"value": "39.19"}}]}',
-      },
-    ];
-  });
-
-  // Sync feedLogs to localStorage
-  useEffect(() => {
-    localStorage.setItem('ai_selleros_feed_logs_v3', JSON.stringify(feedLogs));
-  }, [feedLogs]);
-
-  // Synchronize pushed batches when products are present so supplier's uploaded products appear in audit logs
-  useEffect(() => {
-    if (products.length > 0) {
-      const hasCurrentBatch = feedLogs.some((l) => l.skuCount === products.length);
-      if (!hasCurrentBatch) {
-        // Prepend active feed logs with the exact uploaded products
-        const activeFeedAmazon = generateFeedPayloads('Amazon', products);
-        const activeFeedShopify = generateFeedPayloads('Shopify', products);
-        const initialLogs: FeedSubmissionLog[] = [
-          {
-            id: activeFeedAmazon.id,
-            channel: 'Amazon',
-            feedType: activeFeedAmazon.feedType,
-            skuCount: products.length,
-            submittedAt: 'Just now',
-            status: 'SUCCESS',
-            errorsCount: 0,
-            warningsCount: 0,
-            feedFileName: activeFeedAmazon.feedFileName,
-            rawPayloadSnippet: activeFeedAmazon.rawPayloadSnippet,
-          },
-          {
-            id: activeFeedShopify.id,
-            channel: 'Shopify',
-            feedType: activeFeedShopify.feedType,
-            skuCount: products.length,
-            submittedAt: 'Just now',
-            status: 'SUCCESS',
-            errorsCount: 0,
-            warningsCount: 0,
-            feedFileName: activeFeedShopify.feedFileName,
-            rawPayloadSnippet: activeFeedShopify.rawPayloadSnippet,
-          },
-        ];
-        setFeedLogs((prev) => [...initialLogs, ...prev]);
-
-        // Auto mark products as pushed
-        const productIds = new Set(products.map((p) => p.id));
-        setPushedProductIds(productIds);
-        localStorage.setItem('ai_selleros_pushed_product_ids', JSON.stringify(Array.from(productIds)));
-      }
+    if (projId === 'proj-nordic-01') {
+      return [
+        {
+          id: 'FEED-AMZ-2026-9812',
+          channel: 'Amazon',
+          feedType: 'POST_PRODUCT_DATA (Flat File v4.1)',
+          skuCount: itemCount || 5,
+          submittedAt: 'Today at 13:10',
+          status: 'SUCCESS',
+          errorsCount: 0,
+          warningsCount: 0,
+          feedFileName: 'amazon_sp_api_feed_9812.tsv',
+          rawPayloadSnippet: 'feed_product_type\titem_sku\tstandard_price\tbrand_name\nclothing\tSKU-001\t34.99\tSupplier',
+        },
+        {
+          id: 'FEED-SHOP-2026-8711',
+          channel: 'Shopify',
+          feedType: 'GraphQL productCreateBatch',
+          skuCount: itemCount || 5,
+          submittedAt: 'Today at 12:45',
+          status: 'SUCCESS',
+          errorsCount: 0,
+          warningsCount: 0,
+          feedFileName: 'shopify_graphql_batch_8711.json',
+          rawPayloadSnippet: '{"input": {"title": "Supplier Catalog Batch", "variants": [{"sku": "SKU-001", "price": "31.49"}]}}',
+        },
+      ];
     }
-  }, [products]);
+    return [];
+  };
+
+  // Track which products have been pushed by the user (project-scoped)
+  const [pushedProductIds, setPushedProductIds] = useState<Set<string>>(() =>
+    loadProjectPushedIds(activeProjectId)
+  );
+
+  // Feed Submission Logs state (project-scoped)
+  const [feedLogs, setFeedLogs] = useState<FeedSubmissionLog[]>(() =>
+    loadProjectFeedLogs(activeProjectId, products.length)
+  );
+
+  const loadedProjectRef = useRef<string | null>(activeProjectId);
+
+  // Reload project-scoped feed logs & pushed IDs when activeProjectId changes
+  useEffect(() => {
+    if (!activeProjectId) {
+      loadedProjectRef.current = null;
+      setPushedProductIds(new Set());
+      setFeedLogs([]);
+      return;
+    }
+    if (loadedProjectRef.current !== activeProjectId) {
+      loadedProjectRef.current = activeProjectId;
+      setPushedProductIds(loadProjectPushedIds(activeProjectId));
+      setFeedLogs(loadProjectFeedLogs(activeProjectId, products.length));
+    }
+  }, [activeProjectId, products.length]);
+
+  // Sync feedLogs to project-scoped localStorage
+  useEffect(() => {
+    if (activeProjectId && loadedProjectRef.current === activeProjectId) {
+      localStorage.setItem(`ai_selleros_feed_logs_${activeProjectId}`, JSON.stringify(feedLogs));
+    }
+  }, [feedLogs, activeProjectId]);
+
+  useEffect(() => {
+    if (activeProjectId && loadedProjectRef.current === activeProjectId) {
+      localStorage.setItem(`ai_selleros_pushed_product_ids_${activeProjectId}`, JSON.stringify(Array.from(pushedProductIds)));
+    }
+  }, [pushedProductIds, activeProjectId]);
+
+  // Remove auto-push simulation that mutated every project globally — keep only user-triggered pushes!
 
   // Modals state
   const [storefrontModalOpen, setStorefrontModalOpen] = useState(false);
@@ -280,11 +257,7 @@ export const MarketplacesPage: React.FC = () => {
   }, [products]);
 
   const handlePushSingleProduct = (product: CanonicalProduct) => {
-    setPushedProductIds((prev) => {
-      const next = new Set([...prev, product.id]);
-      localStorage.setItem('ai_selleros_pushed_product_ids', JSON.stringify(Array.from(next)));
-      return next;
-    });
+    setPushedProductIds((prev) => new Set([...prev, product.id]));
 
     // Create dynamic single-SKU feed submission logs for Amazon and Shopify
     const targetChannels = ['Amazon', 'Shopify'];
@@ -313,7 +286,6 @@ export const MarketplacesPage: React.FC = () => {
   const handleBulkPushSuccess = (channelCount: number, skuCount: number, channelList: string[]) => {
     const allIds = new Set(products.map((p) => p.id));
     setPushedProductIds(allIds);
-    localStorage.setItem('ai_selleros_pushed_product_ids', JSON.stringify(Array.from(allIds)));
 
     // Generate new FeedSubmissionLogs for each selected channel with actual uploaded products
     const newLogs: FeedSubmissionLog[] = channelList.map((ch) => {
@@ -726,113 +698,39 @@ export const MarketplacesPage: React.FC = () => {
       {/* 3. Channel Pricing Rules & Margin Guard Engine */}
       <ChannelPricingRulesCard />
 
-      {/* 4. Decoupled Canonical Mapper Preview & Taxonomy Validator */}
-      <Card className="border-border shadow-md">
-        <CardHeader className="border-b border-border bg-surface-elevated/40 pb-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* 4. Dedicated E-Commerce Mapping Callout */}
+      <Card className="border-accent/30 bg-gradient-to-r from-surface via-surface-elevated to-accent/5 shadow-sm">
+        <CardContent className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start space-x-3">
+            <div className="w-10 h-10 rounded-xl bg-accent/15 border border-accent/30 flex items-center justify-center text-accent shrink-0">
+              <Layers className="w-5 h-5" />
+            </div>
             <div>
               <div className="flex items-center space-x-2">
-                <CardTitle className="text-base">
-                  Canonical Schema → {selectedMapper} Taxonomy Mapper
-                </CardTitle>
+                <h3 className="text-sm font-bold text-text-primary">
+                  Project Attribute & Taxonomy Mapping Studio
+                </h3>
                 <Badge variant="purple" className="text-[10px]">
-                  Decoupled Mappings
+                  Dedicated Page
                 </Badge>
               </div>
-              <CardDescription className="text-xs mt-0.5">
-                {mapperSpecs[selectedMapper].template}
-              </CardDescription>
-            </div>
-
-            <div className="flex items-center space-x-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleCopyPayload}
-                className="text-xs gap-1.5"
-              >
-                {copiedPayload ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedPayload ? 'Copied Payload!' : 'Copy JSON'}</span>
-              </Button>
-
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setStorefrontModalOpen(true)}
-                className="text-xs gap-1.5 text-accent border-accent/40"
-              >
-                <Eye className="w-3.5 h-3.5" />
-                <span>Simulate {selectedMapper} Storefront</span>
-              </Button>
+              <p className="text-xs text-text-muted mt-0.5">
+                Configure custom field rules, category browse nodes, and live JSON payload schemas specifically for <strong>{activeProject?.name || 'this project'}</strong>.
+              </p>
             </div>
           </div>
 
-          {/* Taxonomy Category Node Banner */}
-          <div className="mt-3 p-3 rounded-xl bg-surface border border-accent/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-            <div className="flex items-center space-x-2">
-              <Layers className="w-4 h-4 text-accent shrink-0" />
-              <span className="text-text-muted">Mapped Channel Category Node:</span>
-              <span className="font-semibold text-text-primary font-mono text-[11px]">
-                {mapperSpecs[selectedMapper].categoryNode}
-              </span>
-            </div>
-            <span className="text-emerald-600 font-semibold text-[10px] flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              100% Taxonomy Matched
-            </span>
-          </div>
-        </CardHeader>
-
-        <CardContent className="p-6 space-y-6">
-          {exportComplete && (
-            <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 text-xs flex items-center justify-between animate-in fade-in">
-              <div className="flex items-center space-x-2 font-medium">
-                <CheckCircle2 className="w-4 h-4" />
-                <span>Export generated & downloaded! 2,985 products synthesized into {selectedMapper} native format.</span>
-              </div>
-              <span className="font-mono text-text-muted">canonical_to_{selectedMapper.toLowerCase()}_feed.json</span>
-            </div>
+          {onNavigate && (
+            <Button
+              variant="glow"
+              size="sm"
+              onClick={() => onNavigate('ecommerce-mapping')}
+              className="text-xs gap-1.5 bg-accent text-white shrink-0"
+            >
+              <span>Open E-Commerce Mapping</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Button>
           )}
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Required Fields List */}
-            <div className="lg:col-span-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-bold text-text-secondary uppercase tracking-wider">
-                  Mandatory Channel Attributes ({mapperSpecs[selectedMapper].requiredFields.length})
-                </h3>
-                <span className="text-[10px] text-emerald-600 font-semibold">All Grounded</span>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-surface-elevated border border-border space-y-2">
-                {mapperSpecs[selectedMapper].requiredFields.map((field) => (
-                  <div key={field.name} className="p-2 rounded-lg bg-surface border border-border text-xs flex items-center justify-between">
-                    <div>
-                      <span className="font-mono font-bold text-text-primary">{field.name}</span>
-                      <span className="text-[10px] text-text-muted block">{field.type}</span>
-                    </div>
-                    <span className="text-[10px] font-semibold text-accent font-mono">
-                      {field.status}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Transformed JSON Payload Output */}
-            <div className="lg:col-span-7 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-bold text-text-secondary uppercase tracking-wider">
-                  Transformed Native Feed Payload Preview
-                </h3>
-                <span className="text-[10px] text-text-muted font-mono">feed_schema.json</span>
-              </div>
-
-              <pre className="p-4 rounded-xl bg-surface-elevated border border-border text-xs font-mono text-accent overflow-x-auto max-h-[380px] leading-relaxed">
-                {JSON.stringify(mapperSpecs[selectedMapper].samplePayload, null, 2)}
-              </pre>
-            </div>
-          </div>
         </CardContent>
       </Card>
 

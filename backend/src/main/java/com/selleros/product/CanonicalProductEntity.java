@@ -16,6 +16,9 @@ public class CanonicalProductEntity {
     @Column(name = "organization_id", nullable = false)
     private UUID organizationId;
 
+    @Column(name = "project_id")
+    private UUID projectId;
+
     @Column(name = "catalog_id")
     private UUID catalogId;
 
@@ -71,6 +74,9 @@ public class CanonicalProductEntity {
 
     public UUID getOrganizationId() { return organizationId; }
     public void setOrganizationId(UUID organizationId) { this.organizationId = organizationId; }
+
+    public UUID getProjectId() { return projectId; }
+    public void setProjectId(UUID projectId) { this.projectId = projectId; }
 
     public UUID getCatalogId() { return catalogId; }
     public void setCatalogId(UUID catalogId) { this.catalogId = catalogId; }

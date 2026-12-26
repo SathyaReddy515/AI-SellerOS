@@ -226,7 +226,7 @@ export const ProductsPage: React.FC = () => {
     const target = stagedProduct || selectedProduct;
     if (!target) return;
 
-    approveProduct(target.id);
+    approveProduct(target.id, target);
     setHasUnsavedChanges(false);
     setShowUnsavedModal(false);
     setToastMessage(`✓ "${target.title}" approved & confidence updated!`);

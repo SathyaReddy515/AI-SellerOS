@@ -1,5 +1,22 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { Project, ProjectType, ProjectStatus } from '../types';
+import { projectService } from '../services/projectService';
+
+const PROJECT_SCOPED_STORAGE_PREFIXES = [
+  'ai_selleros_products_',
+  'ai_selleros_catalogs_',
+  'ai_selleros_reviews_',
+  'ai_selleros_accepted_',
+  'ai_selleros_rejected_',
+  'ai_selleros_history_',
+  'ai_selleros_mappings_',
+  'ai_selleros_mapping_history_',
+  'ai_selleros_feed_logs_',
+  'ai_selleros_pushed_product_ids_',
+  'ai_selleros_knowledge_',
+  'ai_selleros_settings_',
+  'ai_selleros_pricing_',
+];
 
 export interface CreateProjectInput {
   name: string;
@@ -170,16 +187,19 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
     };
 
     // Initialize clean, isolated project storage records so no data leaks
-    localStorage.setItem(`ai_selleros_products_${newId}`, JSON.stringify([]));
-    localStorage.setItem(`ai_selleros_catalogs_${newId}`, JSON.stringify([]));
-    localStorage.setItem(`ai_selleros_reviews_${newId}`, JSON.stringify([]));
-    localStorage.setItem(`ai_selleros_accepted_${newId}`, JSON.stringify([]));
-    localStorage.setItem(`ai_selleros_rejected_${newId}`, JSON.stringify([]));
-    localStorage.setItem(`ai_selleros_history_${newId}`, JSON.stringify([]));
-    localStorage.setItem(`ai_selleros_mappings_${newId}`, JSON.stringify([]));
+    PROJECT_SCOPED_STORAGE_PREFIXES.forEach((prefix) => {
+      if (prefix === 'ai_selleros_mappings_' || prefix === 'ai_selleros_settings_' || prefix === 'ai_selleros_pricing_') {
+        return; // Allow page defaults on first load
+      }
+      localStorage.setItem(`${prefix}${newId}`, JSON.stringify([]));
+    });
 
     setProjects((prev) => [newProject, ...prev]);
     setActiveProjectId(newId);
+
+    projectService.createProject(input).catch(() => {
+      // Offline / local fallback
+    });
 
     return newProject;
   }, []);
@@ -196,6 +216,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
           : p
       )
     );
+    projectService.updateProject(id, updates).catch(() => {});
   }, []);
 
   const duplicateProject = useCallback(
@@ -215,25 +236,17 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
         lastOpenedAt: now,
       };
 
-      // Clone existing isolated project data
-      const sourceProducts = localStorage.getItem(`ai_selleros_products_${id}`) || '[]';
-      const sourceCatalogs = localStorage.getItem(`ai_selleros_catalogs_${id}`) || '[]';
-      const sourceReviews = localStorage.getItem(`ai_selleros_reviews_${id}`) || '[]';
-      const sourceAccepted = localStorage.getItem(`ai_selleros_accepted_${id}`) || '[]';
-      const sourceRejected = localStorage.getItem(`ai_selleros_rejected_${id}`) || '[]';
-      const sourceHistory = localStorage.getItem(`ai_selleros_history_${id}`) || '[]';
-      const sourceMappings = localStorage.getItem(`ai_selleros_mappings_${id}`) || '[]';
-
-      localStorage.setItem(`ai_selleros_products_${newId}`, sourceProducts);
-      localStorage.setItem(`ai_selleros_catalogs_${newId}`, sourceCatalogs);
-      localStorage.setItem(`ai_selleros_reviews_${newId}`, sourceReviews);
-      localStorage.setItem(`ai_selleros_accepted_${newId}`, sourceAccepted);
-      localStorage.setItem(`ai_selleros_rejected_${newId}`, sourceRejected);
-      localStorage.setItem(`ai_selleros_history_${newId}`, sourceHistory);
-      localStorage.setItem(`ai_selleros_mappings_${newId}`, sourceMappings);
+      // Clone all isolated project data
+      PROJECT_SCOPED_STORAGE_PREFIXES.forEach((prefix) => {
+        const val = localStorage.getItem(`${prefix}${id}`);
+        if (val !== null) {
+          localStorage.setItem(`${prefix}${newId}`, val);
+        }
+      });
 
       setProjects((prev) => [duplicated, ...prev]);
       setActiveProjectId(newId);
+      projectService.duplicateProject(id).catch(() => {});
       return duplicated;
     },
     [projects]
@@ -251,18 +264,15 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
         };
       })
     );
+    projectService.archiveProject(id).catch(() => {});
   }, []);
 
   const deleteProject = useCallback(
     (id: string) => {
-      // Clean up isolated data from localStorage
-      localStorage.removeItem(`ai_selleros_products_${id}`);
-      localStorage.removeItem(`ai_selleros_catalogs_${id}`);
-      localStorage.removeItem(`ai_selleros_reviews_${id}`);
-      localStorage.removeItem(`ai_selleros_accepted_${id}`);
-      localStorage.removeItem(`ai_selleros_rejected_${id}`);
-      localStorage.removeItem(`ai_selleros_history_${id}`);
-      localStorage.removeItem(`ai_selleros_mappings_${id}`);
+      // Clean up all isolated data from localStorage
+      PROJECT_SCOPED_STORAGE_PREFIXES.forEach((prefix) => {
+        localStorage.removeItem(`${prefix}${id}`);
+      });
 
       setProjects((prev) => {
         const remaining = prev.filter((p) => p.id !== id);
@@ -272,6 +282,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }
         return remaining;
       });
+      projectService.deleteProject(id).catch(() => {});
     },
     [activeProjectId]
   );
@@ -291,7 +302,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
         acceptedProducts: accepted.length,
         rejectedProducts: rejected.length,
         catalogsCount: catalogs.length,
-        accuracyRate: total > 0 ? Number((((total - reviews.length) / total) * 100).toFixed(1)) : 98.0,
+        accuracyRate: total > 0 ? Number((((Math.max(0, total - reviews.length)) / total) * 100).toFixed(1)) : 100.0,
       };
     } catch {
       return {
@@ -308,7 +319,21 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const refreshProjectMetrics = useCallback((projectId: string) => {
     const updatedMetrics = getProjectMetrics(projectId);
     setProjects((prev) =>
-      prev.map((p) => (p.id === projectId ? { ...p, metrics: updatedMetrics } : p))
+      prev.map((p) => {
+        if (p.id !== projectId) return p;
+        const m = p.metrics;
+        if (
+          m.totalProducts === updatedMetrics.totalProducts &&
+          m.pendingReviews === updatedMetrics.pendingReviews &&
+          m.acceptedProducts === updatedMetrics.acceptedProducts &&
+          m.rejectedProducts === updatedMetrics.rejectedProducts &&
+          m.catalogsCount === updatedMetrics.catalogsCount &&
+          m.accuracyRate === updatedMetrics.accuracyRate
+        ) {
+          return p;
+        }
+        return { ...p, metrics: updatedMetrics, updatedAt: new Date().toISOString() };
+      })
     );
   }, [getProjectMetrics]);
 

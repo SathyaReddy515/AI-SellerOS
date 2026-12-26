@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   DollarSign,
   TrendingUp,
@@ -14,6 +14,7 @@ import {
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../ui/card';
+import { useProject } from '../../context/ProjectContext';
 
 interface PricingRule {
   channel: 'Amazon' | 'Shopify' | 'Walmart' | 'eBay';
@@ -25,48 +26,73 @@ interface PricingRule {
   isActive: boolean;
 }
 
+const DEFAULT_PRICING_RULES: Record<string, PricingRule> = {
+  Amazon: {
+    channel: 'Amazon',
+    markupPercent: 18,
+    fixedShippingBuffer: 3.50,
+    roundingRule: '.99',
+    minFloorPrice: 19.99,
+    channelFeePercent: 15.0,
+    isActive: true,
+  },
+  Shopify: {
+    channel: 'Shopify',
+    markupPercent: -10,
+    fixedShippingBuffer: 0.00,
+    roundingRule: '.00',
+    minFloorPrice: 15.00,
+    channelFeePercent: 2.9,
+    isActive: true,
+  },
+  Walmart: {
+    channel: 'Walmart',
+    markupPercent: 8,
+    fixedShippingBuffer: 2.80,
+    roundingRule: '.97',
+    minFloorPrice: 18.97,
+    channelFeePercent: 12.0,
+    isActive: true,
+  },
+  eBay: {
+    channel: 'eBay',
+    markupPercent: 12,
+    fixedShippingBuffer: 4.50,
+    roundingRule: '.95',
+    minFloorPrice: 17.95,
+    channelFeePercent: 13.25,
+    isActive: true,
+  },
+};
+
 export const ChannelPricingRulesCard: React.FC = () => {
+  const { activeProjectId } = useProject();
   const [selectedChannel, setSelectedChannel] = useState<'Amazon' | 'Shopify' | 'Walmart' | 'eBay'>('Amazon');
   const [hasSaved, setHasSaved] = useState(false);
 
-  const [rules, setRules] = useState<Record<string, PricingRule>>({
-    Amazon: {
-      channel: 'Amazon',
-      markupPercent: 18,
-      fixedShippingBuffer: 3.50,
-      roundingRule: '.99',
-      minFloorPrice: 19.99,
-      channelFeePercent: 15.0,
-      isActive: true,
-    },
-    Shopify: {
-      channel: 'Shopify',
-      markupPercent: -10,
-      fixedShippingBuffer: 0.00,
-      roundingRule: '.00',
-      minFloorPrice: 15.00,
-      channelFeePercent: 2.9,
-      isActive: true,
-    },
-    Walmart: {
-      channel: 'Walmart',
-      markupPercent: 8,
-      fixedShippingBuffer: 2.80,
-      roundingRule: '.97',
-      minFloorPrice: 18.97,
-      channelFeePercent: 12.0,
-      isActive: true,
-    },
-    eBay: {
-      channel: 'eBay',
-      markupPercent: 12,
-      fixedShippingBuffer: 4.50,
-      roundingRule: '.95',
-      minFloorPrice: 17.95,
-      channelFeePercent: 13.25,
-      isActive: true,
-    },
-  });
+  const loadRules = (projId: string | null): Record<string, PricingRule> => {
+    if (projId) {
+      const saved = localStorage.getItem(`ai_selleros_pricing_${projId}`);
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          if (parsed && parsed.Amazon) return parsed;
+        } catch (e) {}
+      }
+    }
+    return DEFAULT_PRICING_RULES;
+  };
+
+  const [rules, setRules] = useState<Record<string, PricingRule>>(() => loadRules(activeProjectId));
+  const loadedProjectRef = useRef<string | null>(activeProjectId);
+
+  useEffect(() => {
+    if (activeProjectId && loadedProjectRef.current !== activeProjectId) {
+      loadedProjectRef.current = activeProjectId;
+      setRules(loadRules(activeProjectId));
+      setHasSaved(false);
+    }
+  }, [activeProjectId]);
 
   const currentRule = rules[selectedChannel];
 
@@ -96,6 +122,9 @@ export const ChannelPricingRulesCard: React.FC = () => {
   };
 
   const handleSave = () => {
+    if (activeProjectId) {
+      localStorage.setItem(`ai_selleros_pricing_${activeProjectId}`, JSON.stringify(rules));
+    }
     setHasSaved(true);
     setTimeout(() => setHasSaved(false), 3000);
   };

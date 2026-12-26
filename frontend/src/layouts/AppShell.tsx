@@ -26,10 +26,19 @@ import {
   Info,
   CheckCircle2,
   HelpCircle,
+  FolderKanban,
+  Layers,
+  XCircle,
+  History,
+  ArrowLeft,
+  Check,
+  Plus,
 } from 'lucide-react';
 import { CommandPalette } from '../components/CommandPalette';
 import { GroundedAIAssistant } from '../components/GroundedAIAssistant';
 import { useAuth, Role } from '../context/AuthContext';
+import { useProject } from '../context/ProjectContext';
+import { useReview } from '../context/ReviewContext';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { AuthModal } from '../components/auth/AuthModal';
@@ -38,6 +47,7 @@ interface AppShellProps {
   children: React.ReactNode;
   activePage: string;
   onNavigate: (pageId: string) => void;
+  onSwitchProject?: (projectId: string) => void;
   reviewQueueCount?: number;
 }
 
@@ -91,13 +101,17 @@ export const AppShell: React.FC<AppShellProps> = ({
   children,
   activePage,
   onNavigate,
-  reviewQueueCount = 218,
+  onSwitchProject,
 }) => {
   const { user, isPageAllowed, logout } = useAuth();
+  const { projects, activeProject, activeProjectId, setActiveProject } = useProject();
+  const { pendingQueue, acceptedList, rejectedList, reviewHistory } = useReview();
+
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  const [isProjectSwitcherOpen, setIsProjectSwitcherOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [showStepGuide, setShowStepGuide] = useState(true);
 
@@ -107,20 +121,48 @@ export const AppShell: React.FC<AppShellProps> = ({
   };
 
   const allNavItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
+    { id: 'products', label: 'Products', icon: Boxes },
     { id: 'catalogs', label: 'Catalogs & Files', icon: Package },
-    { id: 'products', label: 'Products Master', icon: Boxes },
     {
       id: 'review-queue',
-      label: 'AI Review Queue',
+      label: 'AI Review',
       icon: AlertCircle,
-      badge: reviewQueueCount,
+      badge: pendingQueue.length,
     },
-    { id: 'knowledge', label: 'Knowledge Base (RAG)', icon: BookOpen },
+    {
+      id: 'accepted-products',
+      label: 'Accepted Products',
+      icon: CheckCircle2,
+      badge: acceptedList.length > 0 ? acceptedList.length : undefined,
+    },
+    {
+      id: 'rejected-products',
+      label: 'Rejected Products',
+      icon: XCircle,
+      badge: rejectedList.length > 0 ? rejectedList.length : undefined,
+    },
+    { id: 'ecommerce-mapping', label: 'E-commerce Mapping', icon: Layers },
+    {
+      id: 'review-history',
+      label: 'Review History',
+      icon: History,
+      badge: reviewHistory.length > 0 ? reviewHistory.length : undefined,
+    },
     { id: 'marketplaces', label: 'Marketplaces', icon: Store },
-    { id: 'analytics', label: 'Analytics & Health', icon: BarChart3 },
-    { id: 'settings', label: 'Settings', icon: Settings },
+    { id: 'knowledge', label: 'Knowledge Base (RAG)', icon: BookOpen },
+    { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+    { id: 'settings', label: 'Project Settings', icon: Settings },
   ];
+
+  const handleSelectProject = (projectId: string) => {
+    setIsProjectSwitcherOpen(false);
+    if (onSwitchProject) {
+      onSwitchProject(projectId);
+    } else {
+      setActiveProject(projectId);
+    }
+  };
 
   const currentRole: Role = user?.role || 'Catalog Manager';
 
@@ -149,8 +191,9 @@ export const AppShell: React.FC<AppShellProps> = ({
           </button>
 
           <div
-            onClick={() => onNavigate('dashboard')}
+            onClick={() => onNavigate('projects')}
             className="flex items-center space-x-2.5 cursor-pointer group"
+            title="Go to All Projects Dashboard"
           >
             <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-accent to-sky-400 flex items-center justify-center text-white shadow-glow-ai font-bold text-sm group-hover:scale-105 transition-transform">
               <Sparkles className="w-5 h-5" />
@@ -160,19 +203,77 @@ export const AppShell: React.FC<AppShellProps> = ({
                 AI SellerOS
               </span>
               <span className="text-[10px] text-accent font-mono font-medium block -mt-1">
-                Enterprise v2.4
+                Multi-Project v3.0
               </span>
             </div>
           </div>
 
-          {/* Quick Access to Public Landing Page */}
-          <button
-            onClick={() => onNavigate('landing')}
-            className="hidden xl:inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl border border-border/80 bg-surface-elevated/50 text-xs font-semibold text-text-muted hover:text-accent hover:border-accent/40 transition-colors ml-2"
-          >
-            <Globe className="w-3.5 h-3.5 text-accent" />
-            <span>Landing Page</span>
-          </button>
+          {/* Active Project Switcher Dropdown */}
+          <div className="relative ml-2">
+            <button
+              onClick={() => setIsProjectSwitcherOpen(!isProjectSwitcherOpen)}
+              className="flex items-center space-x-2 px-3 py-1.5 rounded-xl border border-accent/30 bg-accent/5 hover:bg-accent/10 text-xs font-semibold transition-all max-w-[220px]"
+              title="Switch active project workspace"
+            >
+              <FolderKanban className="w-3.5 h-3.5 text-accent shrink-0" />
+              <span className="truncate text-text-primary font-bold">
+                {activeProject?.name || 'Select Project'}
+              </span>
+              <ChevronDown className="w-3.5 h-3.5 text-text-muted shrink-0" />
+            </button>
+
+            {isProjectSwitcherOpen && (
+              <div className="absolute left-0 mt-2 w-72 rounded-2xl border border-border bg-surface shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95">
+                <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-text-muted flex items-center justify-between border-b border-border mb-1.5">
+                  <span>Switch Project Workspace</span>
+                  <span className="font-mono text-accent">{projects.filter((p) => p.status === 'ACTIVE').length} Active</span>
+                </div>
+
+                <div className="max-h-60 overflow-y-auto space-y-1">
+                  {projects
+                    .filter((p) => p.status !== 'ARCHIVED')
+                    .map((proj) => {
+                      const isCurrent = proj.id === activeProjectId;
+                      return (
+                        <button
+                          key={proj.id}
+                          onClick={() => handleSelectProject(proj.id)}
+                          className={`w-full text-left px-2.5 py-2 rounded-xl text-xs flex items-center justify-between transition-colors ${
+                            isCurrent
+                              ? 'bg-accent/10 text-accent font-bold border border-accent/30'
+                              : 'hover:bg-surface-elevated text-text-primary'
+                          }`}
+                        >
+                          <div className="flex items-center space-x-2.5 min-w-0">
+                            <div className={`w-6 h-6 rounded-lg bg-gradient-to-tr ${proj.color || 'from-blue-600 to-indigo-600'} text-white text-[10px] font-bold flex items-center justify-center shrink-0`}>
+                              {proj.name.slice(0, 2).toUpperCase()}
+                            </div>
+                            <div className="min-w-0">
+                              <span className="block truncate">{proj.name}</span>
+                              <span className="text-[10px] text-text-muted block truncate">{proj.industry || proj.type}</span>
+                            </div>
+                          </div>
+                          {isCurrent && <Check className="w-3.5 h-3.5 text-accent shrink-0" />}
+                        </button>
+                      );
+                    })}
+                </div>
+
+                <div className="pt-2 mt-1.5 border-t border-border">
+                  <button
+                    onClick={() => {
+                      setIsProjectSwitcherOpen(false);
+                      onNavigate('projects');
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl bg-surface-elevated hover:bg-accent hover:text-white text-accent text-xs font-bold flex items-center justify-center space-x-1.5 transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>All Projects Dashboard</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Center: Global Search Launcher (Only if allowed) */}
@@ -306,16 +407,31 @@ export const AppShell: React.FC<AppShellProps> = ({
         <aside className="hidden lg:flex w-64 border-r border-border bg-surface flex-col justify-between p-4 shrink-0 shadow-subtle">
           <div className="space-y-1">
             <button
-              onClick={() => onNavigate('landing')}
-              className="w-full flex items-center space-x-2 px-3 py-2 rounded-xl mb-3 text-xs font-semibold text-accent bg-accent/5 hover:bg-accent/10 border border-accent/20 transition-all"
+              onClick={() => onNavigate('projects')}
+              className="w-full flex items-center space-x-2 px-3 py-2 rounded-xl mb-2 text-xs font-bold text-accent bg-accent/10 hover:bg-accent hover:text-white border border-accent/25 transition-all"
             >
-              <Globe className="w-4 h-4 text-accent" />
-              <span>← Back to Landing Page</span>
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>All Projects Dashboard</span>
             </button>
 
+            {/* Active Project Context Pill */}
+            {activeProject && (
+              <div className="p-2.5 rounded-xl border border-border bg-surface-elevated/60 mb-3 space-y-0.5">
+                <span className="text-[9px] font-mono uppercase tracking-wider text-text-muted block">
+                  Active Workspace
+                </span>
+                <span className="text-xs font-bold text-text-primary block truncate" title={activeProject.name}>
+                  {activeProject.name}
+                </span>
+                <span className="text-[10px] font-mono text-accent block truncate">
+                  ID: {activeProject.id}
+                </span>
+              </div>
+            )}
+
             <div className="px-3 py-1.5 flex items-center justify-between text-[10px] font-semibold text-text-muted uppercase tracking-wider">
-              <span>{currentRole} Workspace</span>
-              <span className="text-[9px] font-mono text-accent">{visibleNavItems.length} Authorized</span>
+              <span>Project Menu</span>
+              <span className="text-[9px] font-mono text-accent">{visibleNavItems.length} Views</span>
             </div>
 
             {visibleNavItems.map((item) => {
@@ -378,13 +494,13 @@ export const AppShell: React.FC<AppShellProps> = ({
               </div>
               <button
                 onClick={() => {
-                  onNavigate('landing');
+                  onNavigate('projects');
                   setIsMobileSidebarOpen(false);
                 }}
                 className="w-full flex items-center space-x-2 px-3 py-2 rounded-xl text-xs font-semibold text-accent bg-accent/10 mb-2"
               >
-                <Globe className="w-4 h-4" />
-                <span>Landing Page</span>
+                <FolderKanban className="w-4 h-4" />
+                <span>All Projects Dashboard</span>
               </button>
               {visibleNavItems.map((item) => {
                 const Icon = item.icon;

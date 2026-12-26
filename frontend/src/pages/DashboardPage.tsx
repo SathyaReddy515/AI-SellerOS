@@ -1,5 +1,7 @@
 import React from 'react';
 import { useCatalogContext } from '../context/CatalogContext';
+import { useProject } from '../context/ProjectContext';
+import { useReview } from '../context/ReviewContext';
 import {
   Sparkles,
   ShieldAlert,
@@ -10,6 +12,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Layers,
+  XCircle,
 } from 'lucide-react';
 
 interface DashboardPageProps {
@@ -17,16 +20,19 @@ interface DashboardPageProps {
 }
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
+  const { activeProject } = useProject();
   const { products, catalogs } = useCatalogContext();
+  const { pendingQueue, acceptedList, rejectedList } = useReview();
 
   const totalProducts = products.length;
   const readyProducts = products.filter((p) => p.validationStatus === 'PASS').length;
-  const needsReviewProducts = products.filter((p) => p.validationStatus === 'REVIEW_REQUIRED').length;
-  const blockedProducts = products.filter((p) => p.marketplaceStatuses.Amazon === 'BLOCKED').length;
+  const needsReviewProducts = pendingQueue.length;
+  const warningCount = Math.max(0, totalProducts - readyProducts - products.filter((p) => p.validationStatus === 'REVIEW_REQUIRED').length);
 
-  const readyPercent = ((readyProducts / totalProducts) * 100).toFixed(1);
-  const reviewPercent = ((needsReviewProducts / totalProducts) * 100).toFixed(1);
-  const blockedPercent = ((blockedProducts / totalProducts) * 100).toFixed(1);
+  const pct = (count: number) => (totalProducts > 0 ? ((count / totalProducts) * 100).toFixed(1) : '0.0');
+  const readyPercent = pct(readyProducts);
+  const warningPercent = pct(warningCount);
+  const reviewPercent = pct(products.filter((p) => p.validationStatus === 'REVIEW_REQUIRED').length);
 
   // Dynamic hours saved: 8 min/product manual vs 45 sec/product AI = 7.25 min saved/product
   const hoursSaved = ((totalProducts * 7.25) / 60).toFixed(1);
@@ -38,20 +44,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
         <div className="space-y-1">
           <div className="flex items-center space-x-2">
             <span className="text-xs font-mono font-bold text-accent uppercase tracking-wider bg-accent/10 px-2.5 py-0.5 rounded-full border border-accent/20">
-              Operational Status: Active
+              {activeProject?.type || 'Workspace'} • {activeProject?.status || 'ACTIVE'}
             </span>
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-text-primary">
-            Good morning, Seller
+            {activeProject?.name || 'Project Workspace Overview'}
           </h1>
           <p className="text-xs text-text-muted">
-            AI SellerOS catalog engine managing <span className="font-semibold text-text-primary">{totalProducts} active products</span> across{' '}
-            <span className="font-semibold text-text-primary">{catalogs.length} supplier catalogs</span> with{' '}
-            <span className="font-semibold text-emerald-500">91.4% automated confidence</span>.
+            {activeProject?.description || 'Isolated project workspace'} — managing{' '}
+            <span className="font-semibold text-text-primary">{totalProducts} active products</span> across{' '}
+            <span className="font-semibold text-text-primary">{catalogs.length} supplier catalogs</span>.
           </p>
         </div>
 
-        <div className="flex items-center space-x-3">
+        <div className="flex items-center flex-wrap gap-2.5">
           <button
             onClick={() => onNavigate('catalogs')}
             className="px-4 py-2.5 bg-accent text-white text-xs font-semibold rounded-xl hover:bg-accent-hover transition-colors shadow-subtle flex items-center space-x-2"
@@ -60,11 +66,18 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
             <span>Upload Supplier Catalog</span>
           </button>
           <button
+            onClick={() => onNavigate('ecommerce-mapping')}
+            className="px-4 py-2.5 bg-surface border border-border hover:border-accent text-text-primary text-xs font-semibold rounded-xl transition-colors flex items-center space-x-2"
+          >
+            <Layers className="w-4 h-4 text-accent" />
+            <span>E-commerce Mapping</span>
+          </button>
+          <button
             onClick={() => onNavigate('review-queue')}
             className="px-4 py-2.5 bg-rose-500/10 border border-rose-500/30 text-rose-500 hover:bg-rose-500/20 text-xs font-semibold rounded-xl transition-colors flex items-center space-x-2"
           >
             <ShieldAlert className="w-4 h-4" />
-            <span>Review Issues ({needsReviewProducts})</span>
+            <span>AI Review ({needsReviewProducts})</span>
           </button>
         </div>
       </div>
@@ -158,11 +171,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
 
             <div>
               <div className="flex justify-between text-xs font-medium mb-1.5">
-                <span className="text-amber-500">Incomplete / Warnings ({products.length - readyProducts - needsReviewProducts})</span>
-                <span className="text-text-muted">{(((products.length - readyProducts - needsReviewProducts) / totalProducts) * 100).toFixed(1)}%</span>
+                <span className="text-amber-500">Incomplete / Warnings ({warningCount})</span>
+                <span className="text-text-muted">{warningPercent}%</span>
               </div>
               <div className="w-full bg-surface-elevated rounded-full h-2.5 overflow-hidden border border-border">
-                <div className="bg-amber-500 h-full rounded-full" style={{ width: `${(((products.length - readyProducts - needsReviewProducts) / totalProducts) * 100).toFixed(1)}%` }} />
+                <div className="bg-amber-500 h-full rounded-full" style={{ width: `${warningPercent}%` }} />
               </div>
             </div>
 
@@ -174,6 +187,27 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
               <div className="w-full bg-surface-elevated rounded-full h-2.5 overflow-hidden border border-border">
                 <div className="bg-rose-500 h-full rounded-full" style={{ width: `${reviewPercent}%` }} />
               </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-border text-xs">
+              <button
+                onClick={() => onNavigate('accepted-products')}
+                className="p-3 rounded-xl border border-emerald-500/25 bg-emerald-500/5 hover:bg-emerald-500/10 flex items-center justify-between transition-colors"
+              >
+                <span className="font-semibold text-emerald-600 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Accepted ({acceptedList.length})
+                </span>
+                <ArrowRight className="w-3.5 h-3.5 text-emerald-600" />
+              </button>
+              <button
+                onClick={() => onNavigate('rejected-products')}
+                className="p-3 rounded-xl border border-rose-500/25 bg-rose-500/5 hover:bg-rose-500/10 flex items-center justify-between transition-colors"
+              >
+                <span className="font-semibold text-rose-500 flex items-center gap-1.5">
+                  <XCircle className="w-3.5 h-3.5" /> Rejected ({rejectedList.length})
+                </span>
+                <ArrowRight className="w-3.5 h-3.5 text-rose-500" />
+              </button>
             </div>
           </div>
         </div>

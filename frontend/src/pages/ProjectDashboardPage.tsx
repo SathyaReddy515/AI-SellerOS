@@ -369,7 +369,7 @@ export const ProjectDashboardPage: React.FC<ProjectDashboardPageProps> = ({
             </h2>
           </div>
 
-          {/* Search & Status Filters */}
+          {/* Search, Type & Status Filters */}
           <div className="flex items-center gap-2 flex-wrap">
             <div className="relative min-w-[220px]">
               <Search className="w-3.5 h-3.5 text-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
@@ -381,6 +381,19 @@ export const ProjectDashboardPage: React.FC<ProjectDashboardPageProps> = ({
                 className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-border bg-surface text-xs text-text-primary focus:outline-none focus:border-accent"
               />
             </div>
+
+            <select
+              value={selectedTypeFilter}
+              onChange={(e) => setSelectedTypeFilter(e.target.value)}
+              className="px-3 py-1.5 rounded-xl border border-border bg-surface text-xs text-text-primary focus:outline-none focus:border-accent"
+            >
+              <option value="ALL">All Types</option>
+              {PROJECT_TYPES.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
 
             <div className="flex rounded-xl border border-border bg-surface p-0.5 text-xs">
               {(['ALL', 'ACTIVE', 'ARCHIVED'] as const).map((filter) => (

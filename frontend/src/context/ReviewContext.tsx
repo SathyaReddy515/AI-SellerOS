@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { ReviewQueueItem, ReviewHistoryItem, CanonicalProduct } from '../types';
 import { mockReviewQueue } from '../data/mockData';
 import { useProject } from './ProjectContext';
@@ -43,6 +44,7 @@ interface ReviewContextType {
   reviewHistory: ReviewHistoryItem[];
   isProcessing: boolean;
   error: string | null;
+  clearError: () => void;
   approveReview: (taskId: string, overrideValue?: string) => Promise<void>;
   rejectReview: (taskId: string, reason?: string) => Promise<void>;
   bulkApproveReviews: (taskIds: string[]) => Promise<void>;
@@ -52,46 +54,39 @@ interface ReviewContextType {
 
 const ReviewContext = createContext<ReviewContextType | undefined>(undefined);
 
-export const ReviewProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { activeProjectId, refreshProjectMetrics } = useProject();
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+const seedPendingQueue = (projectId: string | null): ReviewQueueItem[] => {
+  if (!projectId) return [];
+  const saved = localStorage.getItem(`ai_selleros_reviews_${projectId}`);
+  if (saved) {
+    try {
+      return JSON.parse(saved);
+    } catch (e) {}
+  }
+  if (projectId === 'proj-nordic-01') {
+    localStorage.setItem(`ai_selleros_reviews_${projectId}`, JSON.stringify(mockReviewQueue));
+    return mockReviewQueue;
+  }
+  if (projectId === 'proj-apex-02') {
+    const subset = mockReviewQueue.slice(0, 2);
+    localStorage.setItem(`ai_selleros_reviews_${projectId}`, JSON.stringify(subset));
+    return subset;
+  }
+  return [];
+};
 
-  // Load project-scoped pending review tasks
-  const [pendingQueue, setPendingQueue] = useState<ReviewQueueItem[]>(() => {
-    if (!activeProjectId) return [];
-    const saved = localStorage.getItem(`ai_selleros_reviews_${activeProjectId}`);
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.error('Failed to parse saved reviews:', e);
-      }
-    }
-    // Seed default project 1 with initial queue items, other projects with empty or custom
-    if (activeProjectId === 'proj-nordic-01') {
-      return mockReviewQueue;
-    }
-    if (activeProjectId === 'proj-apex-02') {
-      return mockReviewQueue.slice(0, 2);
-    }
-    return [];
-  });
-
-  // Load project-scoped accepted records
-  const [acceptedList, setAcceptedList] = useState<AcceptedReviewRecord[]>(() => {
-    if (!activeProjectId) return [];
-    const saved = localStorage.getItem(`ai_selleros_accepted_${activeProjectId}`);
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {}
-    }
-    // Initial sample accepted records
-    return [
+const seedAcceptedList = (projectId: string | null): AcceptedReviewRecord[] => {
+  if (!projectId) return [];
+  const saved = localStorage.getItem(`ai_selleros_accepted_${projectId}`);
+  if (saved) {
+    try {
+      return JSON.parse(saved);
+    } catch (e) {}
+  }
+  if (projectId === 'proj-nordic-01') {
+    const seed: AcceptedReviewRecord[] = [
       {
-        id: `acc-init-${activeProjectId}-1`,
-        projectId: activeProjectId,
+        id: `acc-init-${projectId}-1`,
+        projectId,
         reviewTaskId: 'rev-prev-01',
         productId: 'prod-prev-01',
         productName: 'NordicWear Recycled Polyester Parka',
@@ -105,8 +100,8 @@ export const ReviewProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         approvedBy: 'Alex Morgan (Catalog Lead)',
       },
       {
-        id: `acc-init-${activeProjectId}-2`,
-        projectId: activeProjectId,
+        id: `acc-init-${projectId}-2`,
+        projectId,
         reviewTaskId: 'rev-prev-02',
         productId: 'prod-prev-02',
         productName: 'NordicWear Merino Wool Baselayer Top',
@@ -120,21 +115,25 @@ export const ReviewProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         approvedBy: 'Alex Morgan (Catalog Lead)',
       },
     ];
-  });
+    localStorage.setItem(`ai_selleros_accepted_${projectId}`, JSON.stringify(seed));
+    return seed;
+  }
+  return [];
+};
 
-  // Load project-scoped rejected records
-  const [rejectedList, setRejectedList] = useState<RejectedReviewRecord[]>(() => {
-    if (!activeProjectId) return [];
-    const saved = localStorage.getItem(`ai_selleros_rejected_${activeProjectId}`);
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {}
-    }
-    return [
+const seedRejectedList = (projectId: string | null): RejectedReviewRecord[] => {
+  if (!projectId) return [];
+  const saved = localStorage.getItem(`ai_selleros_rejected_${projectId}`);
+  if (saved) {
+    try {
+      return JSON.parse(saved);
+    } catch (e) {}
+  }
+  if (projectId === 'proj-nordic-01') {
+    const seed: RejectedReviewRecord[] = [
       {
-        id: `rej-init-${activeProjectId}-1`,
-        projectId: activeProjectId,
+        id: `rej-init-${projectId}-1`,
+        projectId,
         reviewTaskId: 'rev-prev-03',
         productId: 'prod-prev-03',
         productName: 'Generic Supplier Accessory Kit',
@@ -148,21 +147,25 @@ export const ReviewProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         rejectedBy: 'Alex Morgan (Catalog Lead)',
       },
     ];
-  });
+    localStorage.setItem(`ai_selleros_rejected_${projectId}`, JSON.stringify(seed));
+    return seed;
+  }
+  return [];
+};
 
-  // Load project-scoped review history
-  const [reviewHistory, setReviewHistory] = useState<ReviewHistoryItem[]>(() => {
-    if (!activeProjectId) return [];
-    const saved = localStorage.getItem(`ai_selleros_history_${activeProjectId}`);
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {}
-    }
-    return [
+const seedHistoryList = (projectId: string | null): ReviewHistoryItem[] => {
+  if (!projectId) return [];
+  const saved = localStorage.getItem(`ai_selleros_history_${projectId}`);
+  if (saved) {
+    try {
+      return JSON.parse(saved);
+    } catch (e) {}
+  }
+  if (projectId === 'proj-nordic-01') {
+    const seed: ReviewHistoryItem[] = [
       {
-        id: `hist-${activeProjectId}-1`,
-        projectId: activeProjectId,
+        id: `hist-${projectId}-1`,
+        projectId,
         reviewTaskId: 'rev-prev-01',
         productId: 'prod-prev-01',
         productName: 'NordicWear Recycled Polyester Parka',
@@ -177,8 +180,8 @@ export const ReviewProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         reviewedAt: 'Today at 09:15',
       },
       {
-        id: `hist-${activeProjectId}-2`,
-        projectId: activeProjectId,
+        id: `hist-${projectId}-2`,
+        projectId,
         reviewTaskId: 'rev-prev-03',
         productId: 'prod-prev-03',
         productName: 'Generic Supplier Accessory Kit',
@@ -193,111 +196,126 @@ export const ReviewProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         reviewedAt: 'Yesterday at 11:20',
       },
     ];
-  });
+    localStorage.setItem(`ai_selleros_history_${projectId}`, JSON.stringify(seed));
+    return seed;
+  }
+  return [];
+};
 
-  // Dynamic reload when activeProjectId changes
-  useEffect(() => {
+export const ReviewProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { activeProjectId, refreshProjectMetrics } = useProject();
+  const queryClient = useQueryClient();
+
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [pendingQueue, setPendingQueue] = useState<ReviewQueueItem[]>(() => seedPendingQueue(activeProjectId));
+  const [acceptedList, setAcceptedList] = useState<AcceptedReviewRecord[]>(() => seedAcceptedList(activeProjectId));
+  const [rejectedList, setRejectedList] = useState<RejectedReviewRecord[]>(() => seedRejectedList(activeProjectId));
+  const [reviewHistory, setReviewHistory] = useState<ReviewHistoryItem[]>(() => seedHistoryList(activeProjectId));
+
+  // Ref guards to avoid cross-project write leaks and duplicate concurrent accept/reject
+  const loadedProjectRef = useRef<string | null>(activeProjectId);
+  const inFlightIdsRef = useRef<Set<string>>(new Set());
+
+  const refreshQueue = useCallback(() => {
     if (!activeProjectId) return;
-
-    // Load queue
-    const savedQueue = localStorage.getItem(`ai_selleros_reviews_${activeProjectId}`);
-    if (savedQueue) {
-      try {
-        setPendingQueue(JSON.parse(savedQueue));
-      } catch (e) {
-        setPendingQueue([]);
-      }
-    } else {
-      const initial = activeProjectId === 'proj-nordic-01' ? mockReviewQueue : [];
-      setPendingQueue(initial);
-      localStorage.setItem(`ai_selleros_reviews_${activeProjectId}`, JSON.stringify(initial));
-    }
-
-    // Load accepted
-    const savedAccepted = localStorage.getItem(`ai_selleros_accepted_${activeProjectId}`);
-    if (savedAccepted) {
-      try {
-        setAcceptedList(JSON.parse(savedAccepted));
-      } catch (e) {
-        setAcceptedList([]);
-      }
-    } else {
-      setAcceptedList([]);
-    }
-
-    // Load rejected
-    const savedRejected = localStorage.getItem(`ai_selleros_rejected_${activeProjectId}`);
-    if (savedRejected) {
-      try {
-        setRejectedList(JSON.parse(savedRejected));
-      } catch (e) {
-        setRejectedList([]);
-      }
-    } else {
-      setRejectedList([]);
-    }
-
-    // Load history
-    const savedHistory = localStorage.getItem(`ai_selleros_history_${activeProjectId}`);
-    if (savedHistory) {
-      try {
-        setReviewHistory(JSON.parse(savedHistory));
-      } catch (e) {
-        setReviewHistory([]);
-      }
-    } else {
-      setReviewHistory([]);
-    }
+    setPendingQueue(seedPendingQueue(activeProjectId));
+    setAcceptedList(seedAcceptedList(activeProjectId));
+    setRejectedList(seedRejectedList(activeProjectId));
+    setReviewHistory(seedHistoryList(activeProjectId));
   }, [activeProjectId]);
 
-  // Sync state changes to project-isolated localStorage
+  // Reload all review collections cleanly when switching projects
   useEffect(() => {
-    if (activeProjectId) {
+    if (!activeProjectId) {
+      loadedProjectRef.current = null;
+      setPendingQueue([]);
+      setAcceptedList([]);
+      setRejectedList([]);
+      setReviewHistory([]);
+      return;
+    }
+
+    if (loadedProjectRef.current !== activeProjectId) {
+      loadedProjectRef.current = activeProjectId;
+      inFlightIdsRef.current.clear();
+      setError(null);
+      refreshQueue();
+    }
+  }, [activeProjectId, refreshQueue]);
+
+  // Listen for new review tasks enqueued by CatalogContext uploads
+  useEffect(() => {
+    const onReviewsUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent)?.detail;
+      if (!detail?.projectId || detail.projectId === activeProjectId) {
+        refreshQueue();
+      }
+    };
+    window.addEventListener('selleros:reviews-updated', onReviewsUpdated);
+    return () => window.removeEventListener('selleros:reviews-updated', onReviewsUpdated);
+  }, [activeProjectId, refreshQueue]);
+
+  // Persist to project-isolated storage ONLY when loadedProjectRef matches activeProjectId
+  useEffect(() => {
+    if (activeProjectId && loadedProjectRef.current === activeProjectId) {
       localStorage.setItem(`ai_selleros_reviews_${activeProjectId}`, JSON.stringify(pendingQueue));
-      if (refreshProjectMetrics) refreshProjectMetrics(activeProjectId);
+      refreshProjectMetrics(activeProjectId);
     }
   }, [pendingQueue, activeProjectId, refreshProjectMetrics]);
 
   useEffect(() => {
-    if (activeProjectId) {
+    if (activeProjectId && loadedProjectRef.current === activeProjectId) {
       localStorage.setItem(`ai_selleros_accepted_${activeProjectId}`, JSON.stringify(acceptedList));
+      refreshProjectMetrics(activeProjectId);
     }
-  }, [acceptedList, activeProjectId]);
+  }, [acceptedList, activeProjectId, refreshProjectMetrics]);
 
   useEffect(() => {
-    if (activeProjectId) {
+    if (activeProjectId && loadedProjectRef.current === activeProjectId) {
       localStorage.setItem(`ai_selleros_rejected_${activeProjectId}`, JSON.stringify(rejectedList));
+      refreshProjectMetrics(activeProjectId);
     }
-  }, [rejectedList, activeProjectId]);
+  }, [rejectedList, activeProjectId, refreshProjectMetrics]);
 
   useEffect(() => {
-    if (activeProjectId) {
+    if (activeProjectId && loadedProjectRef.current === activeProjectId) {
       localStorage.setItem(`ai_selleros_history_${activeProjectId}`, JSON.stringify(reviewHistory));
     }
   }, [reviewHistory, activeProjectId]);
 
+  const invalidateProjectQueries = useCallback(() => {
+    if (!activeProjectId) return;
+    queryClient.invalidateQueries({ queryKey: ['reviews', activeProjectId] });
+    queryClient.invalidateQueries({ queryKey: ['products', activeProjectId] });
+    queryClient.invalidateQueries({ queryKey: ['projects'] });
+  }, [activeProjectId, queryClient]);
+
   const approveReview = useCallback(
     async (taskId: string, overrideValue?: string) => {
       if (!activeProjectId) return;
+      // Prevent duplicate concurrent accept/reject operations
+      if (inFlightIdsRef.current.has(taskId)) return;
+
+      const itemToApprove = pendingQueue.find((item) => item.id === taskId);
+      if (!itemToApprove) {
+        setError(`Review task "${taskId}" has already been resolved or removed.`);
+        return;
+      }
+
+      inFlightIdsRef.current.add(taskId);
       setIsProcessing(true);
       setError(null);
 
       try {
-        const itemToApprove = pendingQueue.find((item) => item.id === taskId);
-        if (!itemToApprove) {
-          throw new Error(`Review task ${taskId} not found in pending queue.`);
-        }
-
         const approvedVal = overrideValue || itemToApprove.aiSuggestion;
-        const now = new Date().toISOString();
-        const readableTime = 'Just now';
+        const readableTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-        // 1. Remove from pending queue immediately
-        setPendingQueue((prev) => prev.filter((item) => item.id !== taskId));
-
-        // 2. Add to accepted list
+        // 1. Persisted synchronous update to project storage BEFORE React state update so navigation cannot lose state
+        const nextPending = pendingQueue.filter((item) => item.id !== taskId);
         const acceptedRecord: AcceptedReviewRecord = {
-          id: `acc-${Date.now()}`,
+          id: `acc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           projectId: activeProjectId,
           reviewTaskId: itemToApprove.id,
           productId: itemToApprove.productId,
@@ -308,14 +326,11 @@ export const ReviewProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           originalValue: itemToApprove.currentValue,
           approvedValue: approvedVal,
           confidence: Math.max(itemToApprove.confidence, 96),
-          approvedAt: readableTime,
+          approvedAt: `Today at ${readableTime}`,
           approvedBy: 'Catalog Operator',
         };
-        setAcceptedList((prev) => [acceptedRecord, ...prev]);
-
-        // 3. Add to audit history
         const historyRecord: ReviewHistoryItem = {
-          id: `hist-${Date.now()}`,
+          id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           projectId: activeProjectId,
           reviewTaskId: itemToApprove.id,
           productId: itemToApprove.productId,
@@ -328,11 +343,22 @@ export const ReviewProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           resolvedValue: approvedVal,
           reason: overrideValue ? `Manually modified to "${approvedVal}"` : 'Approved AI suggested grounded value',
           reviewedBy: 'Catalog Operator',
-          reviewedAt: readableTime,
+          reviewedAt: `Today at ${readableTime}`,
         };
-        setReviewHistory((prev) => [historyRecord, ...prev]);
 
-        // 4. Update the canonical product record in project storage if present
+        const nextAccepted = [acceptedRecord, ...acceptedList];
+        const nextHistory = [historyRecord, ...reviewHistory];
+
+        localStorage.setItem(`ai_selleros_reviews_${activeProjectId}`, JSON.stringify(nextPending));
+        localStorage.setItem(`ai_selleros_accepted_${activeProjectId}`, JSON.stringify(nextAccepted));
+        localStorage.setItem(`ai_selleros_history_${activeProjectId}`, JSON.stringify(nextHistory));
+
+        // 2. Update React states atomically
+        setPendingQueue(nextPending);
+        setAcceptedList(nextAccepted);
+        setReviewHistory(nextHistory);
+
+        // 3. Update canonical product record in project storage & notify CatalogContext
         try {
           const productsKey = `ai_selleros_products_${activeProjectId}`;
           const currentProducts: CanonicalProduct[] = JSON.parse(localStorage.getItem(productsKey) || '[]');
@@ -342,6 +368,7 @@ export const ReviewProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 ...p,
                 validationStatus: 'PASS' as const,
                 overallConfidence: Math.max(p.overallConfidence, 96),
+                validationIssuesCount: 0,
                 attributes: {
                   ...p.attributes,
                   [itemToApprove.fieldKey]: {
@@ -369,43 +396,46 @@ export const ReviewProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             return p;
           });
           localStorage.setItem(productsKey, JSON.stringify(updatedProducts));
+          window.dispatchEvent(new CustomEvent('selleros:products-updated', { detail: { projectId: activeProjectId } }));
         } catch (e) {
           console.warn('Product sync note:', e);
         }
 
-        // 5. Fire background backend API call if server is reachable
-        reviewService.approveReviewTask(taskId).catch(() => {
-          // Graceful fallback to client-side persistence
-        });
+        // 4. Sync with backend DB and invalidate React Query caches
+        reviewService.approveReviewTask(taskId, activeProjectId, overrideValue).catch(() => {});
+        invalidateProjectQueries();
       } catch (err: any) {
         setError(err.message || 'Failed to approve review task');
       } finally {
+        inFlightIdsRef.current.delete(taskId);
         setIsProcessing(false);
       }
     },
-    [activeProjectId, pendingQueue]
+    [activeProjectId, pendingQueue, acceptedList, reviewHistory, invalidateProjectQueries]
   );
 
   const rejectReview = useCallback(
     async (taskId: string, reason?: string) => {
       if (!activeProjectId) return;
+      if (inFlightIdsRef.current.has(taskId)) return;
+
+      const itemToReject = pendingQueue.find((item) => item.id === taskId);
+      if (!itemToReject) {
+        setError(`Review task "${taskId}" has already been resolved or removed.`);
+        return;
+      }
+
+      inFlightIdsRef.current.add(taskId);
       setIsProcessing(true);
       setError(null);
 
       try {
-        const itemToReject = pendingQueue.find((item) => item.id === taskId);
-        if (!itemToReject) {
-          throw new Error(`Review task ${taskId} not found in pending queue.`);
-        }
+        const readableTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const rejectReason = reason || 'Rejected by operator: supplier original specification retained.';
 
-        const readableTime = 'Just now';
-
-        // 1. Remove from pending queue immediately
-        setPendingQueue((prev) => prev.filter((item) => item.id !== taskId));
-
-        // 2. Add to rejected list
+        const nextPending = pendingQueue.filter((item) => item.id !== taskId);
         const rejectedRecord: RejectedReviewRecord = {
-          id: `rej-${Date.now()}`,
+          id: `rej-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           projectId: activeProjectId,
           reviewTaskId: itemToReject.id,
           productId: itemToReject.productId,
@@ -415,15 +445,12 @@ export const ReviewProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           fieldName: itemToReject.fieldName,
           originalValue: itemToReject.currentValue,
           rejectedAiValue: itemToReject.aiSuggestion,
-          reason: reason || 'Rejected by operator: supplier original specification retained.',
-          rejectedAt: readableTime,
+          reason: rejectReason,
+          rejectedAt: `Today at ${readableTime}`,
           rejectedBy: 'Catalog Operator',
         };
-        setRejectedList((prev) => [rejectedRecord, ...prev]);
-
-        // 3. Add to audit history
         const historyRecord: ReviewHistoryItem = {
-          id: `hist-${Date.now()}`,
+          id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           projectId: activeProjectId,
           reviewTaskId: itemToReject.id,
           productId: itemToReject.productId,
@@ -434,13 +461,23 @@ export const ReviewProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           action: 'REJECTED',
           previousValue: itemToReject.currentValue,
           resolvedValue: itemToReject.currentValue || 'Rejected',
-          reason: reason || 'Operator rejected AI suggestion; retained supplier original value.',
+          reason: rejectReason,
           reviewedBy: 'Catalog Operator',
-          reviewedAt: readableTime,
+          reviewedAt: `Today at ${readableTime}`,
         };
-        setReviewHistory((prev) => [historyRecord, ...prev]);
 
-        // 4. Update the canonical product record in project storage
+        const nextRejected = [rejectedRecord, ...rejectedList];
+        const nextHistory = [historyRecord, ...reviewHistory];
+
+        localStorage.setItem(`ai_selleros_reviews_${activeProjectId}`, JSON.stringify(nextPending));
+        localStorage.setItem(`ai_selleros_rejected_${activeProjectId}`, JSON.stringify(nextRejected));
+        localStorage.setItem(`ai_selleros_history_${activeProjectId}`, JSON.stringify(nextHistory));
+
+        setPendingQueue(nextPending);
+        setRejectedList(nextRejected);
+        setReviewHistory(nextHistory);
+
+        // Update canonical product status & notify CatalogContext
         try {
           const productsKey = `ai_selleros_products_${activeProjectId}`;
           const currentProducts: CanonicalProduct[] = JSON.parse(localStorage.getItem(productsKey) || '[]');
@@ -448,6 +485,7 @@ export const ReviewProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             if (p.id === itemToReject.productId || p.sku === itemToReject.sku) {
               return {
                 ...p,
+                validationStatus: 'WARNING' as const,
                 attributes: {
                   ...p.attributes,
                   [itemToReject.fieldKey]: {
@@ -473,39 +511,42 @@ export const ReviewProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             return p;
           });
           localStorage.setItem(productsKey, JSON.stringify(updatedProducts));
+          window.dispatchEvent(new CustomEvent('selleros:products-updated', { detail: { projectId: activeProjectId } }));
         } catch (e) {
           console.warn('Product sync note:', e);
         }
 
-        // 5. Fire background backend API call if server is reachable
-        reviewService.rejectReviewTask(taskId, reason).catch(() => {});
+        reviewService.rejectReviewTask(taskId, activeProjectId, rejectReason).catch(() => {});
+        invalidateProjectQueries();
       } catch (err: any) {
         setError(err.message || 'Failed to reject review task');
       } finally {
+        inFlightIdsRef.current.delete(taskId);
         setIsProcessing(false);
       }
     },
-    [activeProjectId, pendingQueue]
+    [activeProjectId, pendingQueue, rejectedList, reviewHistory, invalidateProjectQueries]
   );
 
   const bulkApproveReviews = useCallback(
     async (taskIds: string[]) => {
+      if (!activeProjectId || taskIds.length === 0) return;
       for (const id of taskIds) {
         await approveReview(id);
       }
     },
-    [approveReview]
+    [activeProjectId, approveReview]
   );
 
   const reopenReview = useCallback(
     async (recordId: string, type: 'accepted' | 'rejected') => {
       if (!activeProjectId) return;
+      const readableTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
       if (type === 'accepted') {
         const record = acceptedList.find((r) => r.id === recordId);
         if (!record) return;
 
-        // Recreate review queue item
         const reopenedItem: ReviewQueueItem = {
           id: record.reviewTaskId || `rev-${Date.now()}`,
           productId: record.productId,
@@ -521,11 +562,17 @@ export const ReviewProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           issueReason: 'Reopened for secondary operator verification.',
           severity: 'WARNING',
           sources: [],
-          createdAt: 'Just now',
+          createdAt: `Today at ${readableTime}`,
         };
 
-        setAcceptedList((prev) => prev.filter((r) => r.id !== recordId));
-        setPendingQueue((prev) => [reopenedItem, ...prev]);
+        const nextAccepted = acceptedList.filter((r) => r.id !== recordId);
+        const nextPending = [reopenedItem, ...pendingQueue];
+        localStorage.setItem(`ai_selleros_accepted_${activeProjectId}`, JSON.stringify(nextAccepted));
+        localStorage.setItem(`ai_selleros_reviews_${activeProjectId}`, JSON.stringify(nextPending));
+
+        setAcceptedList(nextAccepted);
+        setPendingQueue(nextPending);
+        reviewService.reopenReviewTask(reopenedItem.id, activeProjectId).catch(() => {});
       } else {
         const record = rejectedList.find((r) => r.id === recordId);
         if (!record) return;
@@ -545,25 +592,23 @@ export const ReviewProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           issueReason: `Previously rejected: ${record.reason || 'Reopened for re-evaluation.'}`,
           severity: 'WARNING',
           sources: [],
-          createdAt: 'Just now',
+          createdAt: `Today at ${readableTime}`,
         };
 
-        setRejectedList((prev) => prev.filter((r) => r.id !== recordId));
-        setPendingQueue((prev) => [reopenedItem, ...prev]);
-      }
-    },
-    [activeProjectId, acceptedList, rejectedList]
-  );
+        const nextRejected = rejectedList.filter((r) => r.id !== recordId);
+        const nextPending = [reopenedItem, ...pendingQueue];
+        localStorage.setItem(`ai_selleros_rejected_${activeProjectId}`, JSON.stringify(nextRejected));
+        localStorage.setItem(`ai_selleros_reviews_${activeProjectId}`, JSON.stringify(nextPending));
 
-  const refreshQueue = useCallback(() => {
-    if (!activeProjectId) return;
-    const savedQueue = localStorage.getItem(`ai_selleros_reviews_${activeProjectId}`);
-    if (savedQueue) {
-      try {
-        setPendingQueue(JSON.parse(savedQueue));
-      } catch (e) {}
-    }
-  }, [activeProjectId]);
+        setRejectedList(nextRejected);
+        setPendingQueue(nextPending);
+        reviewService.reopenReviewTask(reopenedItem.id, activeProjectId).catch(() => {});
+      }
+
+      invalidateProjectQueries();
+    },
+    [activeProjectId, acceptedList, rejectedList, pendingQueue, invalidateProjectQueries]
+  );
 
   return (
     <ReviewContext.Provider
@@ -574,6 +619,7 @@ export const ReviewProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         reviewHistory,
         isProcessing,
         error,
+        clearError: () => setError(null),
         approveReview,
         rejectReview,
         bulkApproveReviews,
@@ -593,4 +639,3 @@ export const useReview = () => {
   }
   return context;
 };
-
